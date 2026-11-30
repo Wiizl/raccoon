@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Raccoon</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Platform projects (Android, DesktopGL) bring their own MonoGame.Framework.* package. -->
+    <PackageReference Include="MonoGame.Framework.Native" Version="3.8.6.1">
+      <PrivateAssets>All</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+</Project>
