@@ -1,20 +1,21 @@
-# Raccoon
+# Raccoon Raid
 
-A 2D platformer for Android, built with C# on .NET 10 and [MonoGame](https://monogame.net) 3.8.6.
-You play a raccoon made of low-poly shapes, and it runs in whatever direction you slide your finger.
+A top-down stealth extraction roguelite for Android, built with C# on .NET 10 and [MonoGame](https://monogame.net) 3.8.6.
+The design lives in [docs/GAME_DESIGN.md](docs/GAME_DESIGN.md).
 
-The world is rendered in real 3D and viewed from a tilted side-on camera, so it has a "2.5D" look:
-faceted shapes, soft two-tone cel shading, dark outlines and hazy hills in the distance.
-Every model is built from primitives in code, so there is no content pipeline or art assets to build.
+**Current state: milestone 1, the movement prototype.** A voxel raccoon on one hand-made test chunk, a floating
+virtual joystick, a fixed tilted 3D camera that follows the raccoon, and grid tile collision.
+Rendering is real 3D (voxels); all gameplay runs on the flat 2D tile grid. Every model is generated in code,
+so there is no content pipeline or art assets to build.
 
-![Idle](docs/screenshot-idle.png)
-![Jumping](docs/screenshot-jump.png)
+![Front yard](docs/screenshot-front-yard.png)
+![Roof fades while the raccoon is behind the house](docs/screenshot-roof-fade.png)
 
 ## Projects
 
 | Project | What it is |
 | --- | --- |
-| `Raccoon.Core` | All game code (rendering, level, player, input). Shared by both platforms. |
+| `Raccoon.Core` | All game code. Shared by both platforms. |
 | `Raccoon.Android` | The Android app (`net10.0-android`). Set this as the startup project to deploy to a phone or emulator. |
 | `Raccoon.DesktopGL` | The same game in a desktop window, for quick testing on a PC. A mouse drag works like a finger. |
 
@@ -30,24 +31,28 @@ From the command line:
 ```
 dotnet build Raccoon.Android -t:Run        # build, install and start on a connected device
 dotnet run --project Raccoon.DesktopGL     # desktop window
+dotnet run --project Raccoon.DesktopGL -- --demo --capture shot.png --capture-frame 300   # scripted run + screenshot
 ```
 
 ## Controls
 
 | Touch | Mouse (desktop) | Keyboard |
 | --- | --- | --- |
-| Slide left or right to run | Drag left or right | ← → or A D |
-| Slide or flick up to jump | Drag up | Space, ↑ or W |
-| Quick tap to hop | Click | |
-| Slide down to fall faster | Drag down | ↓ or S |
+| Light push on the stick (left side of the screen) to sneak | Short drag | WASD / arrows + Shift |
+| Push further to run | Long drag | WASD / arrows |
 
-The stick floats: it starts wherever your finger lands and follows the finger if it slides far, so reversing direction is instant.
+The stick floats: it appears where your thumb lands and follows it if it slides past the rim.
+The inner circle marks the sneak zone; the knob turns orange when you run.
+The right side of the screen is kept free for the context button (later milestones).
 
-## How the look is made
+## Code layout
 
-* `Rendering/Shapes.cs` builds faceted spheres, cones, cylinders and boxes.
-* `Rendering/Toon.cs` lights each triangle on the CPU with a soft two-band ramp, cool shadows, a rim light on the raccoon and distance haze.
-  This keeps the GPU side to MonoGame's built-in `BasicEffect`, so there are no shaders to compile.
-* Outlines use the "inverted hull" trick: a slightly larger copy of each shape is drawn in a dark color with its front faces culled.
-* `World/RaccoonModel.cs` assembles the raccoon from about 30 shapes and animates the run cycle, jump pose, ringed tail, blinking and squash and stretch.
-* `World/Level.cs` holds the test level layout and bakes the static scenery into vertex buffers once.
+Folders follow the modules in the design doc.
+
+* `Core/` — `RaccoonGame` (game loop and drawing), `FollowCamera` (fixed 55° tilt, never rotates, leads in the direction of travel), `Input/VirtualJoystick`.
+* `World/Chunk.cs` — loads a chunk from `Data/chunks/*.json` (a JSON grid with ground, walls and decoration layers plus an object layer) and answers collision queries: one or more boxes per tile.
+* `World/VoxelWorld.cs` — maps every tile to voxels at 16 voxels per tile (lawn, paths, road and curb, hedges, fences, trees, bushes, houses with windows, door and porch light).
+  House tops and tree crowns are separate meshes that fade out while the raccoon is behind them.
+* `World/Voxels/` — `VoxelGrid`, the shared `Palette`, and `VoxelMesh`, which removes hidden faces and merges same-colored faces (greedy meshing) so the whole chunk is one draw call.
+* `Actors/RaccoonController.cs` — sneak/run movement, axis-separated collision with corner slipping.
+* `Actors/RaccoonModel.cs` — the raccoon in voxel parts (body, head, legs, tail rings) animated in code: leg swing, bob, tail wag, squash and stretch, crouch when sneaking, blinking.

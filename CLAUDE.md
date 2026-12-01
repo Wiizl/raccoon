@@ -1,0 +1,1 @@
+Game design spec: GAME_DESIGN.md — follow it, ask before deviating.

@@ -11,4 +11,8 @@
       <PrivateAssets>All</PrivateAssets>
     </PackageReference>
   </ItemGroup>
+  <ItemGroup>
+    <!-- Chunk layouts (and later balance data) ship inside the assembly, so desktop and Android load them the same way. -->
+    <EmbeddedResource Include="Data\**\*.json" />
+  </ItemGroup>
 </Project>
