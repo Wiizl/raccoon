@@ -21,7 +21,7 @@ Raccoon Raid is a top-down stealth extraction roguelite for Android: each night 
 | Session length | 3–5 min per night, 10–20 min per sitting |
 | Audience | Casual to mid-core, 13+ |
 | Business model | Free to play, rewarded ads + small IAP |
-| View | Fixed tilted 3D camera over a voxel world and a 3D voxel raccoon; gameplay logic on a 2D grid |
+| View | Third-person 3D camera behind the raccoon; smooth low-poly, toon-shaded world and characters; gameplay logic on a 2D grid |
 
 ## Core loop
 
@@ -248,24 +248,24 @@ Total daily cap: about 12 rewarded ads per player. The button always shows the r
 
 ## Tech and art direction
 
-Recommended stack: **MonoGame (C#, .NET for Android) in Visual Studio**, a 3D voxel world rendered over 2D grid-based gameplay. Decided: MonoGame.
+Recommended stack: **MonoGame (C#, .NET for Android) in Visual Studio**, a smooth low-poly, toon-shaded 3D world rendered over 2D grid-based gameplay. Decided: MonoGame.
 
-**3D approach: 3D look, 2D logic.** Everything is rendered in real 3D (voxel houses, props and raccoon, a perspective camera tilted about 50–60° down and following the player). All gameplay runs on the flat ground plane: tile grid, collision, vision cones, noise circles and pathfinding are 2D math on X/Z. This keeps the code as simple as a 2D game while the screen looks 3D.
+**3D approach: 3D look, 2D logic.** Everything is rendered in real 3D (smooth low-poly houses, props and raccoon with toon shading and dark outlines, and a third-person camera behind the raccoon that swings round as it runs and can be turned by dragging). All gameplay runs on the flat ground plane: tile grid, collision, vision cones, noise circles and pathfinding are 2D math on X/Z. This keeps the code as simple as a 2D game while the screen looks 3D.
 
-- **Voxel models need no Blender.** Build them in MagicaVoxel (free, Minecraft-like editing), generate simple ones in code (walls, fences, bins are just boxes), or use AI voxel/3D generators. Load .vox directly or export .obj.
-- **Raccoon animation without rigging.** Split the model into parts (body, head, tail segments, 4 legs) and animate them in code: leg swing, tail wag with a sine wave, body bob. This is how most voxel games animate.
-- **Chunks stay the same.** A chunk's Tiled layout maps each tile to a voxel block or prop model, so generation from the Level generation section is unchanged.
-- **Performance.** Merge each chunk's static voxels into one mesh (with hidden faces removed) at load time. A whole neighborhood is then a few dozen draw calls, fine for mid-range Android phones.
+- **Models.** Simple ones are generated in code from primitives (walls, fences, bins are boxes; bushes and tree crowns are rounded blobs). Hand-made ones come from Blender or AI 3D generators, exported as .obj or glTF, kept low-poly.
+- **Raccoon animation without rigging.** Split the model into parts (body, head, arms, legs, tail segments, scarf) and animate them in code: leg swing, tail wag with a sine wave, body bob. The look follows the reference sprite sheet: chibi proportions, black mask, red scarf, boots and gloves.
+- **Chunks stay the same.** A chunk's Tiled layout maps each tile to a low-poly block or prop model, so generation from the Level generation section is unchanged.
+- **Performance.** Bake each chunk's static props into one mesh with toon shading in its vertex colors at load time. A whole neighborhood is then a few dozen draw calls, fine for mid-range Android phones.
 
 **Stack**
 
 | Need | Choice |
 | --- | --- |
 | Engine/framework | MonoGame 3.8+ (DesktopGL for fast iteration on PC, Android target for device builds) |
-| Tilemaps | Tiled editor (.tmx) for chunk layouts; each tile maps to a voxel block or prop model |
+| Tilemaps | Tiled editor (.tmx) for chunk layouts; each tile maps to a low-poly block or prop model |
 | Collision | Grid-based tile collision + AABB; no physics engine needed |
 | Pathfinding | A* on the tile grid for guards; patrol paths from chunk object layers |
-| Lighting | Custom HLSL effect: dark blue ambient, a handful of point lights (porch lights, street lamps), spot cones for flashlights, baked ambient occlusion on voxels |
+| Lighting | Custom HLSL effect: dark blue ambient, a handful of point lights (porch lights, street lamps), spot cones for flashlights, toon ramp with outlines |
 | Ads | Google Mobile Ads SDK via .NET for Android bindings + UMP consent |
 | IAP | Google Play Billing via Plugin.InAppBilling or the billing bindings |
 | Save | Local JSON in app storage; cloud save later |
@@ -282,9 +282,9 @@ Recommended stack: **MonoGame (C#, .NET for Android) in Visual Studio**, a 3D vo
 
 **Art direction**
 
-- Voxel 3D with a fixed tilted camera that follows the raccoon; the player never rotates it. Roofs of houses the raccoon walks behind fade out so it is never hidden.
+- Smooth low-poly 3D with toon shading and dark outlines, seen from a third-person camera behind the raccoon. Roofs and tree crowns that come between the camera and the raccoon fade out so it is never hidden.
 - Night palette: deep blues and purples, warm yellow light pools, a slowly rising pink-orange tint as sunrise approaches.
-- Placeholder art: Kenney voxel and city-kit 3D packs (CC0), or plain coloured boxes. Final art: self-made voxel models (MagicaVoxel) and AI-generated models, no commissions, kept consistent with one shared palette and one voxel scale (e.g. 16 voxels per tile).
+- Placeholder art: shapes generated in code, or Kenney low-poly city-kit 3D packs (CC0). Final art: self-made (Blender) and AI-generated low-poly models, no commissions, kept consistent with one shared palette and the same toon shading.
 - Juice: soft drop shadows, squash-and-stretch on the raccoon, item pop-ups with rarity colors, screen-edge glow when a guard is alert.
 
 ## MVP scope and milestones
@@ -308,4 +308,4 @@ The MVP proves one thing: is a single suburbs night fun with placeholder art? Ta
 - [x] Portrait or landscape? Decided: landscape. Two-thumb controls feel more natural, and the wider view shows more of the neighborhood.
 - [x] MonoGame or Godot? Decided: MonoGame.
 - [x] How harsh is the animal control penalty? A scaling rule is drafted in Threats and stealth; tune its weights during the week-3 fun check.
-- [x] Final art source? Decided: AI-generated and self-made voxel models, no commissions.
+- [x] Final art source? Decided: AI-generated and self-made low-poly models, no commissions.

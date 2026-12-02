@@ -56,7 +56,7 @@ public sealed class Chunk
     public Decoration DecorationAt(int x, int z) => InBounds(x, z) ? _decoration[z * Width + x] : Decoration.None;
 
     /// <summary>Walking surface height at a tile (the road sits one voxel below the curb).</summary>
-    public float GroundHeight(int x, int z) => GroundAt(x, z) is Ground.Road or Ground.RoadLine ? -1f / VoxelWorld.VoxelsPerTile : 0f;
+    public float GroundHeight(int x, int z) => GroundAt(x, z) is Ground.Road or Ground.RoadLine ? -Scenery.RoadDepth : 0f;
 
     /// <summary>Center of the first object of this type on the ground plane (X, Z).</summary>
     public Vector2? FindObject(string type)
@@ -107,7 +107,7 @@ public sealed class Chunk
         if (FenceConnects(x, z + 1)) yield return new Box2(x + lo, z + hi, x + hi, z + 1);
     }
 
-    /// <summary>Voxels between the tile edge and the fence; the fence is 16 − 2 × this thick.</summary>
+    /// <summary>Sixteenths of a tile between the tile edge and the fence; the fence is (16 − 2 × this) / 16 tiles thick.</summary>
     public const int FenceInner = 6;
 
     private bool FenceConnects(int x, int z) => WallAt(x, z) is Wall.Fence or Wall.House or Wall.Hedge;

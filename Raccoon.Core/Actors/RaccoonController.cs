@@ -1,5 +1,4 @@
 using Microsoft.Xna.Framework;
-using Raccoon.Core.Input;
 using Raccoon.World;
 
 namespace Raccoon.Actors;
@@ -44,28 +43,29 @@ public sealed class RaccoonController
         Yaw = MathHelper.PiOver2;
     }
 
-    public void Update(float dt, VirtualJoystick stick)
+    /// <param name="direction">Unit direction on the ground plane (X, Z), already turned to match the camera; zero when idle.</param>
+    /// <param name="strength">0..1 push on the pad.</param>
+    public void Update(float dt, Vector2 direction, float strength)
     {
-        Gait = stick.Strength <= 0f ? Gait.Idle : stick.Strength < RunThreshold ? Gait.Sneak : Gait.Run;
+        Gait = strength <= 0f ? Gait.Idle : strength < RunThreshold ? Gait.Sneak : Gait.Run;
         float speed = Gait switch
         {
             // Inside the sneak band the speed still follows the thumb a little, for fine control.
-            Gait.Sneak => SneakSpeed * (0.55f + 0.45f * stick.Strength / RunThreshold),
+            Gait.Sneak => SneakSpeed * (0.55f + 0.45f * strength / RunThreshold),
             Gait.Run => RunSpeed,
             _ => 0f,
         };
 
-        // The camera never rotates, so screen up is always north (−Z).
-        var target = stick.Direction * speed;
+        var target = direction * speed;
         float rate = target.LengthSquared() >= Velocity.LengthSquared() ? Acceleration : Deceleration;
         Velocity = Approach(Velocity, target, rate * dt);
 
-        if (stick.Direction != Vector2.Zero)
-            Yaw = TurnTowards(Yaw, MathF.Atan2(stick.Direction.X, stick.Direction.Y), 14f * dt);
+        if (direction != Vector2.Zero)
+            Yaw = TurnTowards(Yaw, MathF.Atan2(direction.X, direction.Y), 14f * dt);
 
         // Move and collide one axis at a time, so the raccoon slides along walls.
-        MoveAxis(new Vector2(Velocity.X * dt, 0f), stick.Direction);
-        MoveAxis(new Vector2(0f, Velocity.Y * dt), stick.Direction);
+        MoveAxis(new Vector2(Velocity.X * dt, 0f), direction);
+        MoveAxis(new Vector2(0f, Velocity.Y * dt), direction);
 
         float ground = _chunk.GroundHeight((int)MathF.Floor(Position.X), (int)MathF.Floor(Position.Y));
         GroundY += (ground - GroundY) * (1f - MathF.Exp(-20f * dt));
