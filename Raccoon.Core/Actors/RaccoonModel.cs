@@ -49,7 +49,8 @@ public sealed class RaccoonModel : IDisposable
         float speed = raccoon.Velocity.Length();
         _moving = Math.Clamp(speed / RaccoonController.RunSpeed, 0f, 1f);
         // Stride follows distance travelled, so the feet don't slide.
-        _stride += speed * dt * 11f;
+        // Longer, slower strides: about 2.5 leg cycles a second at full speed.
+        _stride += speed * dt * 4.5f;
         if (speed < 0.05f) _stride = MathHelper.Lerp(_stride, MathF.Round(_stride / MathF.PI) * MathF.PI, 1f - MathF.Exp(-10f * dt));
 
         float crouchTarget = raccoon.Gait == Gait.Sneak ? 1f : 0f;
@@ -85,7 +86,7 @@ public sealed class RaccoonModel : IDisposable
         float lean = 0.22f * _moving + 0.3f * c;
 
         // Legs and boots (in the root frame, so the feet stay planted when the body leans).
-        float legSwing = MathF.Sin(s) * 0.75f * g;
+        float legSwing = MathF.Sin(s) * 0.9f * g;
         foreach (float side in new[] { -1f, 1f })
         {
             float swing = legSwing * side;

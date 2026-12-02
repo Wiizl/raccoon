@@ -4,7 +4,7 @@ A top-down stealth extraction roguelite for Android, built with C# on .NET 10 an
 The design lives in [docs/GAME_DESIGN.md](docs/GAME_DESIGN.md).
 
 **Current state: milestone 1, the movement prototype.** A smooth low-poly, toon-shaded raccoon on one hand-made test chunk, always-visible
-on-screen controls (movement pad and interact button), a third-person camera behind the raccoon, and grid tile collision.
+on-screen controls (movement pad and Sneak button), movement noise, a third-person camera behind the raccoon, and grid tile collision.
 Rendering is real 3D (smooth low-poly with toon shading and outlines); all gameplay runs on the flat 2D tile grid. Every model is generated in code,
 so there is no content pipeline or art assets to build.
 
@@ -38,23 +38,23 @@ dotnet run --project Raccoon.DesktopGL -- --demo --capture shot.png --capture-fr
 
 | Touch | Mouse (desktop) | Keyboard |
 | --- | --- | --- |
-| Light push on the movement pad (bottom left) to sneak | Short drag on the pad | WASD / arrows + Shift |
-| Push the pad to its rim to run | Long drag on the pad | WASD / arrows |
-| Interact button (bottom right) | Click it | Space or E |
+| Push the movement pad (bottom left) to run at full speed | Drag on the pad | WASD / arrows |
+| Tap Sneak (bottom right) to toggle slow, quiet movement | Click it | Space (toggle) or hold Shift |
 | Drag on the right half of the screen to turn the camera | Drag | Q / R |
 
 Up on the pad always means away from the camera. The camera swings round behind the raccoon as it runs.
-The inner circle marks the sneak zone; the knob turns orange when you run.
-The interact button lights up while held; it does nothing yet (searching, climbing and hiding come in later milestones).
+The knob turns orange when running and blue when sneaking. Movement makes noise, drawn as a ring on the ground once a second:
+running rings reach 3 tiles, sneaking rings only 0.9 tiles. Threats that will listen for it come in week 3.
 
 ## Code layout
 
 Folders follow the modules in the design doc.
 
-* `Core/` — `RaccoonGame` (game loop and drawing), `ThirdPersonCamera` (behind and above the raccoon), `Input/TouchControls` (movement pad, interact button, camera drag).
+* `Core/` — `RaccoonGame` (game loop and drawing), `NightSky` (dark blue gradient with twinkling stars), `ThirdPersonCamera` (behind and above the raccoon), `Input/TouchControls` (movement pad, Sneak toggle, camera drag).
 * `World/Chunk.cs` — loads a chunk from `Data/chunks/*.json` (a JSON grid with ground, walls and decoration layers plus an object layer) and answers collision queries: one or more boxes per tile.
 * `World/Scenery.cs` — turns every tile into simple shapes (lawn, stone path, road and curb, hedges, picket fences, trees, bushes, flowers, houses with gable roofs, windows, door and porch light).
   House tops and tree crowns are separate meshes that fade out while they stand between the camera and the raccoon.
 * `Rendering/` — `SceneMesh` bakes toon shading into vertex colors for static scenery and adds an outline hull; `ToonMesh` (smooth spheres and tubes) and `ToonBatch` shade the animated raccoon each frame. Only MonoGame's built-in `BasicEffect` is used, so there are no shaders to build.
-* `Actors/RaccoonController.cs` — sneak/run movement, axis-separated collision with corner slipping.
+* `Actors/RaccoonController.cs` — full-speed or sneak movement, movement noise, axis-separated collision with corner slipping.
+* `Gameplay/NoiseSystem.cs` — active noise circles; threats will ask it whether they hear the raccoon.
 * `Actors/RaccoonModel.cs` — the raccoon hero (styled after the reference sprite sheet: chibi head, mask, striped tail, boots, gloves, red scarf) built from rounded parts and animated in code: run cycle, lean and bob, crouch when sneaking, tail sway, fluttering scarf, blinking.

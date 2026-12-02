@@ -61,12 +61,12 @@ The den feeds the next night, so even a failed raid moves the player forward a l
 
 ## Controls and raccoon mechanics
 
-Landscape, two thumbs: the left thumb moves with a floating virtual joystick, the right thumb presses a single context button. Every mechanic must work with just these two inputs.
+Landscape, two thumbs: the left thumb moves with an always-visible movement pad, the right thumb presses on-screen buttons (Sneak now; a context button for search, hide and climb comes with those mechanics).
 
 | Mechanic | How it works | Notes |
 | --- | --- | --- |
-| Move | Floating virtual joystick; push further to run | Running is louder (bigger noise radius) |
-| Sneak | Light push = slow walk, nearly silent | Default stealth tool |
+| Move | Movement pad; any push moves at full speed | Running is loud (a noise pulse of radius 3 tiles once a second) |
+| Sneak | Sneak button toggles slow, nearly silent movement | Default stealth tool (noise radius 0.9 tiles); also harder to spot |
 | Search | Hold context button near a container for 0.5–2 s | Bins, bags, dumpsters, coolers, BBQs; shows a progress ring |
 | Grab | Item lands in backpack if a slot is free | Full backpack: swap or drop prompt |
 | Hide | Stand in a bush, under a car or inside a bin | Breaks line of sight; dogs can still smell you up close |

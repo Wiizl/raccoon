@@ -4,13 +4,14 @@ using Microsoft.Xna.Framework.Input;
 using Raccoon.Actors;
 using Raccoon.Core;
 using Raccoon.Core.Input;
+using Raccoon.Gameplay;
 using Raccoon.World;
 
 namespace Raccoon;
 
 /// <summary>
-/// Raccoon Raid, milestone 1 (movement prototype, docs/GAME_DESIGN.md): a voxel raccoon on one hand-made test chunk,
-/// always-visible touch controls (movement pad: light push sneaks, full push runs; interact button), a third-person camera,
+/// Raccoon Raid, milestone 1 (movement prototype, docs/GAME_DESIGN.md): a toon-shaded raccoon on one hand-made test chunk,
+/// always-visible touch controls (movement pad at full speed; a Sneak toggle for slow, quiet movement), movement noise, a third-person camera,
 /// and grid tile collision. Rendering is real 3D; all gameplay runs on the flat 2D tile grid.
 /// Everything is generated in code, so there is no content pipeline to build.
 /// </summary>
@@ -26,12 +27,13 @@ public class RaccoonGame : Game
     /// <summary>"idle", "sneak" or "run": a held pose for the preview.</summary>
     public string? PreviewPose { get; init; }
 
-    private static readonly Color Night = new(14, 16, 30);
+    private static readonly Color Night = NightSky.Horizon;
 
     private readonly GraphicsDeviceManager _graphics;
     private BasicEffect _effect = null!;
     private SpriteBatch _spriteBatch = null!;
     private Texture2D _circle = null!, _arrow = null!;
+    private NightSky _sky = null!;
 
     private readonly TouchControls _controls = new();
     private readonly ThirdPersonCamera _camera = new();
@@ -39,6 +41,9 @@ public class RaccoonGame : Game
     private Task<Scenery> _worldTask = null!;
     private Scenery? _world;
     private RaccoonController _raccoon = null!;
+    private readonly NoiseSystem _noise = new();
+    private readonly VertexPositionColor[] _ring = new VertexPositionColor[RingSegments * 6];
+    private const int RingSegments = 40;
     private RaccoonModel _raccoonModel = null!;
     private readonly VertexPositionColor[] _shadow = new VertexPositionColor[ShadowSegments * 3];
     private const int ShadowSegments = 20;
@@ -94,9 +99,10 @@ public class RaccoonGame : Game
         };
         _circle = MakeCircleTexture(GraphicsDevice, 128);
         _arrow = MakeArrowTexture(GraphicsDevice, 64);
+        _sky = new NightSky(GraphicsDevice, _circle);
 
         _chunk = Chunk.LoadEmbedded("test_chunk");
-        // Building the voxel world takes a moment on phones, so do it off the main thread
+        // Building the scenery takes a moment on phones, so do it off the main thread
         // (blocking it makes Android report the app as not responding). Captures wait for it, for determinism.
         var chunk = _chunk;
         _worldTask = Task.Run(() =>
@@ -108,7 +114,7 @@ public class RaccoonGame : Game
         });
         if (CapturePath != null) _worldTask.Wait();
         var spawn = _chunk.FindObject("spawn") ?? new Vector2(_chunk.Width / 2f, _chunk.Height / 2f);
-        _raccoon = new RaccoonController(_chunk, spawn);
+        _raccoon = new RaccoonController(_chunk, spawn, _noise);
         _raccoonModel = new RaccoonModel(GraphicsDevice);
 
         _camera.Snap(_raccoon.Position, _raccoon.GroundY, _raccoon.Yaw);
@@ -116,24 +122,24 @@ public class RaccoonGame : Game
         if (DemoMode)
         {
             // World directions (x east, y south). Run east along the sidewalk, sneak north through the garden gate,
-            // run up the path and press interact at the door, then go round into the backyard behind the house.
+            // run up the path to the door, then go round into the backyard behind the house.
             _controls.Script = t => t switch
             {
-                < 0.4f => (Vector2.Zero, 0f, false),
-                < 1.25f => (Vector2.UnitX, 1f, false),
-                < 3.6f => (-Vector2.UnitY, 0.35f, false),
-                < 4.3f => (new Vector2(0.35f, -1f), 1f, false),
-                < 4.9f => (Vector2.Zero, 0f, true),
-                < 6.5f => (Vector2.UnitX, 1f, false),
-                < 7.4f => (-Vector2.UnitY, 1f, false),
-                < 8.4f => (-Vector2.UnitX, 1f, false),
-                _ => (Vector2.Zero, 0f, false),
+                < 0.4f => (Vector2.Zero, false),
+                < 1.25f => (Vector2.UnitX, false),
+                < 3.6f => (-Vector2.UnitY, true),
+                < 4.3f => (new Vector2(0.35f, -1f), false),
+                < 4.9f => (Vector2.Zero, false),
+                < 6.5f => (Vector2.UnitX, false),
+                < 7.4f => (-Vector2.UnitY, false),
+                < 8.4f => (-Vector2.UnitX, false),
+                _ => (Vector2.Zero, false),
             };
         }
         else if (PreviewPose is "run" or "sneak")
         {
-            float strength = PreviewPose == "run" ? 1f : 0.35f;
-            _controls.Script = _ => (Vector2.UnitX, strength, false);
+            bool sneak = PreviewPose == "sneak";
+            _controls.Script = _ => (Vector2.UnitX, sneak);
         }
     }
 
@@ -165,7 +171,8 @@ public class RaccoonGame : Game
         _controls.Update(dt, vp.Width, vp.Height);
         // Up on the pad means "away from the camera".
         var move = _controls.DirectionIsWorld ? _controls.Direction : _camera.PadToWorld(_controls.Direction);
-        _raccoon.Update(dt, move, _controls.Strength);
+        _noise.Update(dt);
+        _raccoon.Update(dt, move, _controls.Sneaking);
         _raccoonModel.Update(dt, _raccoon);
 
         float moving = Math.Clamp(_raccoon.Velocity.Length() / RaccoonController.RunSpeed, 0f, 1f);
@@ -187,6 +194,7 @@ public class RaccoonGame : Game
         _effect.Projection = _camera.Projection;
         _effect.World = Matrix.Identity;
         _effect.Alpha = 1f;
+        _sky.Draw(_spriteBatch, device, _effect.View, _effect.Projection, Matrix.Invert(_effect.View).Translation, (float)gameTime.TotalGameTime.TotalSeconds);
 
         device.BlendState = BlendState.Opaque;
         device.DepthStencilState = DepthStencilState.Default;
@@ -197,6 +205,7 @@ public class RaccoonGame : Game
         _world.Static.Draw(device, _effect);
         _raccoonModel.Draw(device, _effect, _raccoon, _camera.Eye);
         DrawShadow(device);
+        DrawNoise(device);
 
         // House tops and tree crowns last, see-through while the raccoon is behind them.
         device.DepthStencilState = DepthStencilState.Default;
@@ -237,6 +246,49 @@ public class RaccoonGame : Game
         device.RasterizerState = RasterizerState.CullCounterClockwise;
     }
 
+    /// <summary>
+    /// Footstep noise as rings on the ground that grow out to the noise radius and fade: big warm rings when running,
+    /// small faint ones when sneaking. Anything inside a ring would hear the raccoon (threats come in week 3).
+    /// </summary>
+    private void DrawNoise(GraphicsDevice device)
+    {
+        if (_noise.Active.Count == 0) return;
+        device.BlendState = BlendState.AlphaBlend;
+        device.DepthStencilState = DepthStencilState.DepthRead;
+        device.RasterizerState = RasterizerState.CullNone;
+        _effect.World = Matrix.Identity;
+        foreach (var n in _noise.Active)
+        {
+            float t = (_noise.Time - n.Time) / NoiseSystem.Lifetime;              // 0..1 over the ring's life
+            float radius = n.Radius * (0.25f + 0.75f * (1f - (1f - t) * (1f - t)));
+            // Fade in briefly (no pop), then fade out as the ring spreads.
+            float alpha = MathF.Min(t / 0.12f, 1f) * (1f - t) * (n.Radius > 2f ? 0.5f : 0.35f);
+            var tint = n.Radius > 2f ? new Vector3(1f, 0.78f, 0.45f) : new Vector3(0.66f, 0.78f, 1f);
+            var color = new Color(tint * alpha) { A = (byte)(alpha * 255) };   // premultiplied
+            float width = MathF.Max(0.04f, n.Radius * 0.03f);
+            // Rings stay centered on the raccoon as it moves (the noise itself was heard where it was made).
+            var c = new Vector3(_raccoon.Position.X, _raccoon.GroundY + 0.02f, _raccoon.Position.Y);
+            for (int i = 0; i < RingSegments; i++)
+            {
+                float a0 = MathHelper.TwoPi * i / RingSegments, a1 = MathHelper.TwoPi * (i + 1) / RingSegments;
+                var d0 = new Vector3(MathF.Cos(a0), 0, MathF.Sin(a0));
+                var d1 = new Vector3(MathF.Cos(a1), 0, MathF.Sin(a1));
+                var i0 = c + d0 * (radius - width); var o0 = c + d0 * radius;
+                var i1 = c + d1 * (radius - width); var o1 = c + d1 * radius;
+                int k = i * 6;
+                _ring[k] = new(i0, color); _ring[k + 1] = new(o0, color); _ring[k + 2] = new(o1, color);
+                _ring[k + 3] = new(i0, color); _ring[k + 4] = new(o1, color); _ring[k + 5] = new(i1, color);
+            }
+            foreach (var pass in _effect.CurrentTechnique.Passes)
+            {
+                pass.Apply();
+                device.DrawUserPrimitives(PrimitiveType.TriangleList, _ring, 0, RingSegments * 2);
+            }
+        }
+        device.RasterizerState = RasterizerState.CullCounterClockwise;
+        device.DepthStencilState = DepthStencilState.Default;
+    }
+
     /// <summary>Soft blob shadow under the raccoon.</summary>
     private void DrawShadow(GraphicsDevice device)
     {
@@ -263,8 +315,8 @@ public class RaccoonGame : Game
     }
 
     /// <summary>
-    /// Always-visible controls: the movement pad (rim, arrows, the sneak zone and a knob tinted by gait)
-    /// and the interact button with a paw icon, which lights up while held.
+    /// Always-visible controls: the movement pad (rim, arrows and a knob tinted by gait)
+    /// and the Sneak button with a tiptoeing paw icon, lit blue while sneak mode is on.
     /// </summary>
     private void DrawControls()
     {
@@ -274,9 +326,7 @@ public class RaccoonGame : Game
         float r = _controls.PadRadius;
         DrawCircle(pad, r * 1.08f, Color.Black * 0.25f);
         DrawCircle(pad, r, Color.White * 0.14f);
-        // Inside this circle is sneaking (matches the pad's dead zone + run threshold).
-        float sneak = r * (TouchControls.DeadZone + RaccoonController.RunThreshold * (1f - TouchControls.DeadZone));
-        DrawCircle(pad, sneak, Color.White * 0.08f);
+        DrawCircle(pad, r * 0.5f, Color.White * 0.06f);
         for (int i = 0; i < 4; i++)
         {
             float angle = i * MathHelper.PiOver2;
@@ -294,17 +344,18 @@ public class RaccoonGame : Game
         DrawCircle(_controls.Knob, r * 0.4f, Color.Black * 0.25f);
         DrawCircle(_controls.Knob, r * 0.36f, knob * 0.8f);
 
-        // Interact button: paw print.
+        // Sneak button: a paw on tiptoe (toes only, heel lifted), lit while sneak mode is on.
         var b = _controls.ButtonCenter;
-        float br = _controls.ButtonRadius * (_controls.InteractHeld ? 0.92f : 1f);
-        DrawCircle(b, br * 1.1f, Color.Black * 0.25f);
-        DrawCircle(b, br, _controls.InteractHeld ? new Color(255, 206, 116) * 0.85f : Color.White * 0.2f);
-        var paw = _controls.InteractHeld ? new Color(60, 40, 30) : Color.White * 0.8f;
-        DrawCircle(b + new Vector2(0, br * 0.18f), br * 0.32f, paw);
+        float br = _controls.ButtonRadius;
+        bool on = _controls.Sneaking;
+        DrawCircle(b, br * 1.1f, on ? new Color(170, 200, 255) * 0.5f : Color.Black * 0.25f);
+        DrawCircle(b, br, on ? new Color(170, 200, 255) * 0.9f : Color.White * 0.2f);
+        var paw = on ? new Color(30, 36, 70) : Color.White * 0.8f;
+        DrawCircle(b + new Vector2(0, br * 0.22f), br * 0.26f, paw * 0.55f);
         for (int i = 0; i < 4; i++)
         {
             float a = MathHelper.ToRadians(-60f + i * 40f);
-            DrawCircle(b + new Vector2(MathF.Sin(a), -MathF.Cos(a)) * br * 0.5f + new Vector2(0, br * 0.02f), br * 0.13f, paw);
+            DrawCircle(b + new Vector2(MathF.Sin(a), -MathF.Cos(a)) * br * 0.48f + new Vector2(0, br * 0.06f), br * 0.14f, paw);
         }
 
         _spriteBatch.End();
@@ -364,6 +415,7 @@ public class RaccoonGame : Game
     {
         _world?.Dispose();
         _raccoonModel?.Dispose();
+        _sky?.Dispose();
         base.UnloadContent();
     }
 }

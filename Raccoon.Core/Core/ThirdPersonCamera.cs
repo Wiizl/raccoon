@@ -9,11 +9,11 @@ namespace Raccoon.Core;
 /// </summary>
 public sealed class ThirdPersonCamera
 {
-    public const float Distance = 4.6f;      // tiles behind the raccoon
-    public const float Height = 2.4f;        // tiles above the ground
+    public const float Distance = 3.6f;      // tiles behind the raccoon
+    public const float Height = 1.95f;       // tiles above the ground
     public const float FieldOfView = 55f;    // vertical, degrees
     private const float LookHeight = 0.55f;  // aim a little above the raccoon's back...
-    private const float LookAhead = 1.4f;    // ...and a little ahead of it
+    private const float LookAhead = 1.2f;    // ...and a little ahead of it
 
     /// <summary>Direction the camera faces on the ground plane, same convention as the raccoon's yaw (0 = south, π/2 = east).</summary>
     public float Yaw { get; private set; }
