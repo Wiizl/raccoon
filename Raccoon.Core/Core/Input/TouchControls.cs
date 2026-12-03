@@ -54,9 +54,10 @@ public sealed class TouchControls
         PadRadius = screenHeight * 0.155f;
         PadCenter = new Vector2(PadRadius * 1.75f, screenHeight - PadRadius * 1.6f);
         ButtonRadius = screenHeight * 0.095f;
-        ButtonCenter = new Vector2(screenWidth - ButtonRadius * 2.3f, screenHeight - ButtonRadius * 2.4f);
+        // Close to the right edge (the game runs full screen with no navigation bar there on Android).
+        ButtonCenter = new Vector2(screenWidth - ButtonRadius * 1.5f, screenHeight - ButtonRadius * 2.4f);
         // Sprint sits left of Sneak and a little lower, in easy reach of the same thumb.
-        SprintCenter = ButtonCenter + new Vector2(-ButtonRadius * 2.5f, ButtonRadius * 0.9f);
+        SprintCenter = ButtonCenter + new Vector2(-ButtonRadius * 2.4f, ButtonRadius * 0.9f);
         LookDelta = 0f;
         _scriptSprint = SprintScript?.Invoke(_time) ?? false;
 

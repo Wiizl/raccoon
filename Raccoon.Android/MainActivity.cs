@@ -28,6 +28,42 @@ public class MainActivity : AndroidGameActivity
         _view = (View)_game.Services.GetService(typeof(View))!;
 
         SetContentView(_view);
+        HideSystemBars();
         _game.Run();
+    }
+
+    // Android shows the bars again after dialogs, the app switcher or a swipe; hide them whenever we get focus back.
+    public override void OnWindowFocusChanged(bool hasFocus)
+    {
+        base.OnWindowFocusChanged(hasFocus);
+        if (hasFocus) HideSystemBars();
+    }
+
+    /// <summary>
+    /// Full screen ("sticky immersive"): no status bar or navigation bar. Swiping in from an edge shows them for a
+    /// moment over the game, and they hide again by themselves. Android 11+ uses WindowInsetsController; older versions
+    /// the legacy system UI flags.
+    /// </summary>
+    private void HideSystemBars()
+    {
+        var window = Window;
+        if (window == null) return;
+        if (System.OperatingSystem.IsAndroidVersionAtLeast(30))
+        {
+            // Draw behind where the bars were (Android 15+ always does this, and drops the call).
+            if (!System.OperatingSystem.IsAndroidVersionAtLeast(35)) window.SetDecorFitsSystemWindows(false);
+            var controller = window.InsetsController;
+            if (controller == null) return;
+            controller.Hide(WindowInsets.Type.SystemBars());
+            controller.SystemBarsBehavior = (int)WindowInsetsControllerBehavior.ShowTransientBarsBySwipe;
+        }
+        else
+        {
+#pragma warning disable CA1422 // the legacy flags are what Android 6-10 understand
+            window.DecorView.SystemUiVisibility = (StatusBarVisibility)(
+                SystemUiFlags.ImmersiveSticky | SystemUiFlags.Fullscreen | SystemUiFlags.HideNavigation |
+                SystemUiFlags.LayoutStable | SystemUiFlags.LayoutFullscreen | SystemUiFlags.LayoutHideNavigation);
+#pragma warning restore CA1422
+        }
     }
 }
