@@ -66,12 +66,13 @@ The den feeds the next night, so even a failed raid moves the player forward a l
 
 ## Controls and raccoon mechanics
 
-Landscape, two thumbs: the left thumb moves with an always-visible movement pad, the right thumb presses on-screen buttons (Sneak now; a context button for search, hide and climb comes with those mechanics).
+Landscape, two thumbs: the left thumb moves with an always-visible movement pad, the right thumb presses on-screen buttons (Sneak and Sprint now; a context button for search, hide and climb comes with those mechanics).
 
 | Mechanic | How it works | Notes |
 | --- | --- | --- |
 | Move | Movement pad; any push moves at full speed | Running is loud (a noise pulse of radius 3 tiles once a second) |
 | Sneak | Sneak button toggles slow, nearly silent movement | Default stealth tool (noise radius 0.9 tiles); also harder to spot |
+| Sprint | Hold the Sprint button for a burst of speed (3.8 vs 2.5 tiles/s) | Very loud (noise radius 4.5 tiles) and easier to spot; overrides sneak while held |
 | Search | Hold context button near a container for 0.5–2 s | Bins, bags, dumpsters, coolers, BBQs; shows a progress ring |
 | Grab | Item lands in backpack if a slot is free | Full backpack: swap or drop prompt |
 | Hide | Stand in a bush, under a car or inside a bin | Breaks line of sight; dogs can still smell you up close |
@@ -145,7 +146,7 @@ Neighborhoods are generated from a seed on a street grid: a main street crossed 
 
 **Streaming.** Only the scenery near the raccoon is built and drawn: the level is split into 16×16-tile sectors that load within about 34 tiles and unload beyond 46. NPCs far from the raccoon will sleep the same way.
 
-**Sky.** Each level has a moon with a soft glow, low over one end of the street. Its phase (crescent, quarter, gibbous or full) and place come from the level seed.
+**Sky.** Each level has a moon with a soft glow, low over one end of the street (low enough to sit fully in view). Its phase (crescent, quarter, gibbous or full) and place come from the level seed.
 
 **Beyond the map.** The level never ends in empty space: past each end the street carries on to striped "road closed" barriers, and more houses, fences and trees stand all around and sink into the night fog. This backdrop is looks only (no rooms, no collision; the map edge is solid) and costs about 10k triangles.
 

@@ -131,10 +131,11 @@ public class RaccoonGame : Game
                 _ => (Vector2.Zero, false),
             };
         }
-        else if (PreviewPose is "run" or "sneak")
+        else if (PreviewPose is "run" or "sneak" or "sprint")
         {
             bool sneak = PreviewPose == "sneak";
             _controls.Script = _ => (Vector2.UnitX, sneak);
+            if (PreviewPose == "sprint") _controls.SprintScript = _ => true;
         }
         else if (PreviewPose is "door" or "locked")
         {
@@ -217,7 +218,7 @@ public class RaccoonGame : Game
         // Up on the pad means "away from the camera".
         var move = _controls.DirectionIsWorld ? _controls.Direction : _camera.PadToWorld(_controls.Direction);
         _noise.Update(dt);
-        _raccoon.Update(dt, move, _controls.Sneaking);
+        _raccoon.Update(dt, move, _controls.Sneaking, _controls.Sprinting);
         _doors?.Update(_raccoon.Position, move, dt);
         _raccoonModel.Update(dt, _raccoon);
 
@@ -411,10 +412,6 @@ public class RaccoonGame : Game
         device.RasterizerState = RasterizerState.CullCounterClockwise;
     }
 
-    /// <summary>
-    /// Always-visible controls: the movement pad (rim, arrows and a knob tinted by gait)
-    /// and the Sneak button with a tiptoeing paw icon, lit blue while sneak mode is on.
-    /// </summary>
     /// <summary>Opacity of a house's roof and upper walls right now (1 when solid, or when its sector is not loaded).</summary>
     private float HouseAlpha(int houseId) => Overview || !_houseAlpha.TryGetValue(houseId, out float a) ? 1f : a;
 
@@ -437,6 +434,10 @@ public class RaccoonGame : Game
         _spriteBatch.End();
     }
 
+    /// <summary>
+    /// Always-visible controls: the movement pad (rim, arrows and a knob tinted by gait), the Sneak button with a
+    /// tiptoeing paw icon (lit blue while sneak mode is on) and the Sprint button (lit orange while held).
+    /// </summary>
     private void DrawControls()
     {
         _spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp);
@@ -456,6 +457,7 @@ public class RaccoonGame : Game
         }
         var knob = _raccoon.Gait switch
         {
+            Gait.Sprint => new Color(255, 140, 90),
             Gait.Run => new Color(255, 196, 120),
             Gait.Sneak => new Color(170, 200, 255),
             _ => new Color(220, 220, 235),
@@ -476,6 +478,16 @@ public class RaccoonGame : Game
             float a = MathHelper.ToRadians(-60f + i * 40f);
             DrawCircle(b + new Vector2(MathF.Sin(a), -MathF.Cos(a)) * br * 0.48f + new Vector2(0, br * 0.06f), br * 0.14f, paw);
         }
+
+        // Sprint button: two stacked arrows pointing forward, lit orange while held.
+        var sp = _controls.SprintCenter;
+        bool sprinting = _controls.Sprinting;
+        var hot = new Color(255, 150, 90);
+        DrawCircle(sp, br * 1.1f, sprinting ? hot * 0.5f : Color.Black * 0.25f);
+        DrawCircle(sp, br, sprinting ? hot * 0.9f : Color.White * 0.2f);
+        var arrows = sprinting ? new Color(70, 30, 20) : Color.White * 0.8f;
+        foreach (float dy in new[] { -0.22f, 0.16f })
+            _spriteBatch.Draw(_arrow, sp + new Vector2(0, br * dy), null, arrows, 0f, new Vector2(_arrow.Width / 2f), br * 0.62f / _arrow.Width, SpriteEffects.None, 0f);
 
         _spriteBatch.End();
     }

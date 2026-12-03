@@ -47,7 +47,8 @@ On desktop, `[` and `]` (or PageUp and PageDown) step through the levels; the wi
 | Touch | Mouse (desktop) | Keyboard |
 | --- | --- | --- |
 | Push the movement pad (bottom left) to run at full speed | Drag on the pad | WASD / arrows |
-| Tap Sneak (bottom right) to toggle slow, quiet movement | Click it | Space (toggle) or hold Shift |
+| Tap Sneak (bottom right) to toggle slow, quiet movement | Click it | Space (toggle) or hold Ctrl |
+| Hold Sprint (left of Sneak) to run faster, and much louder | Hold the click | Hold Shift |
 | Drag on the right half of the screen to turn the camera | Drag | Q / R |
 
 Up on the pad always means away from the camera. The camera swings round behind the raccoon as it runs.
