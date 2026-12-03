@@ -5,12 +5,14 @@ using Raccoon.Actors;
 using Raccoon.Core;
 using Raccoon.Core.Input;
 using Raccoon.Gameplay;
+using Raccoon.Meta;
 using Raccoon.World;
 
 namespace Raccoon;
 
 /// <summary>
-/// Raccoon Raid, milestone 1 (movement prototype, docs/GAME_DESIGN.md): a toon-shaded raccoon on one hand-made test chunk,
+/// Raccoon Raid, milestone 1 (movement prototype, docs/GAME_DESIGN.md): a toon-shaded raccoon in a generated, seeded level
+/// (docs/LEVEL_GENERATION.md; level N is always the same map) with walk-in houses,
 /// always-visible touch controls (movement pad at full speed; a Sneak toggle for slow, quiet movement), movement noise, a third-person camera,
 /// and grid tile collision. Rendering is real 3D; all gameplay runs on the flat 2D tile grid.
 /// Everything is generated in code, so there is no content pipeline to build.
@@ -26,6 +28,13 @@ public class RaccoonGame : Game
     public float? PreviewAngle { get; init; }
     /// <summary>"idle", "sneak" or "run": a held pose for the preview.</summary>
     public string? PreviewPose { get; init; }
+    /// <summary>Level number to start on (1 = first suburbs mission). On desktop, [ and ] (or PageUp/PageDown) switch levels.</summary>
+    public int StartLevel { get; init; } = 1;
+    /// <summary>Camera high above the whole level, everything loaded (desktop testing). With <see cref="OverviewRoofs"/> off, roofs are hidden to show the floor plans.</summary>
+    public bool Overview { get; init; }
+    public bool OverviewRoofs { get; init; } = true;
+    /// <summary>Start inside house N, just behind its front door (desktop testing).</summary>
+    public int? SpawnInHouse { get; init; }
 
     private static readonly Color Night = NightSky.Horizon;
 
@@ -37,9 +46,10 @@ public class RaccoonGame : Game
 
     private readonly TouchControls _controls = new();
     private readonly ThirdPersonCamera _camera = new();
+    private LevelInfo _level = null!;
     private Chunk _chunk = null!;
-    private Task<Scenery> _worldTask = null!;
-    private Scenery? _world;
+    private WorldStreamer _streamer = null!;
+    private bool _levelKeyDown;
     private RaccoonController _raccoon = null!;
     private readonly NoiseSystem _noise = new();
     private readonly VertexPositionColor[] _ring = new VertexPositionColor[RingSegments * 6];
@@ -101,38 +111,16 @@ public class RaccoonGame : Game
         _arrow = MakeArrowTexture(GraphicsDevice, 64);
         _sky = new NightSky(GraphicsDevice, _circle);
 
-        _chunk = Chunk.LoadEmbedded("test_chunk");
-        // Building the scenery takes a moment on phones, so do it off the main thread
-        // (blocking it makes Android report the app as not responding). Captures wait for it, for determinism.
-        var chunk = _chunk;
-        _worldTask = Task.Run(() =>
-        {
-            var timer = System.Diagnostics.Stopwatch.StartNew();
-            var world = new Scenery(chunk);
-            Console.WriteLine($"Raccoon: built scenery ({world.TriangleCount} triangles) in {timer.ElapsedMilliseconds} ms");
-            return world;
-        });
-        if (CapturePath != null) _worldTask.Wait();
-        var spawn = _chunk.FindObject("spawn") ?? new Vector2(_chunk.Width / 2f, _chunk.Height / 2f);
-        _raccoon = new RaccoonController(_chunk, spawn, _noise);
         _raccoonModel = new RaccoonModel(GraphicsDevice);
-
-        _camera.Snap(_raccoon.Position, _raccoon.GroundY, _raccoon.Yaw);
+        LoadLevel(StartLevel);
 
         if (DemoMode)
         {
-            // World directions (x east, y south). Run east along the sidewalk, sneak north through the garden gate,
-            // run up the path to the door, then go round into the backyard behind the house.
+            // World directions (x east, y south). Run east down the sidewalk past the houses (far sectors stream in and out).
             _controls.Script = t => t switch
             {
                 < 0.4f => (Vector2.Zero, false),
-                < 1.25f => (Vector2.UnitX, false),
-                < 3.6f => (-Vector2.UnitY, true),
-                < 4.3f => (new Vector2(0.35f, -1f), false),
-                < 4.9f => (Vector2.Zero, false),
-                < 6.5f => (Vector2.UnitX, false),
-                < 7.4f => (-Vector2.UnitY, false),
-                < 8.4f => (-Vector2.UnitX, false),
+                < 50f => (Vector2.UnitX, false),
                 _ => (Vector2.Zero, false),
             };
         }
@@ -141,6 +129,29 @@ public class RaccoonGame : Game
             bool sneak = PreviewPose == "sneak";
             _controls.Script = _ => (Vector2.UnitX, sneak);
         }
+    }
+
+    /// <summary>Generates level <paramref name="number"/> from its seed and puts the raccoon at the den.</summary>
+    private void LoadLevel(int number)
+    {
+        _level = Progression.Default.Level(Math.Max(1, number));
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        _chunk = LevelGenerator.Generate(_level);
+        Console.WriteLine($"Raccoon: {_level} -> {_chunk.Width}x{_chunk.Height} tiles, {_chunk.Houses.Count} houses, " +
+                          $"fingerprint {_chunk.Fingerprint():X16}, generated in {timer.ElapsedMilliseconds} ms");
+        Window.Title = $"Raccoon Raid - {_level}";
+
+        _streamer?.Dispose();
+        _streamer = new WorldStreamer(_chunk);
+        var spawn = _chunk.FindObject("spawn") ?? new Vector2(_chunk.Width / 2f, _chunk.Height / 2f);
+        if (SpawnInHouse is int id && _chunk.GetHouse(id) is { } house)
+            spawn = new Vector2(house.FrontDoor.X + 0.5f, house.FrontDoor.Y + 0.5f);
+        _raccoon = new RaccoonController(_chunk, spawn, _noise);
+        _camera.Snap(_raccoon.Position, _raccoon.GroundY, _raccoon.Yaw);
+        // The first frame waits for the sectors around the raccoon (no pop-in at the start).
+        timer.Restart();
+        _streamer.Update(_raccoon.Position, GraphicsDevice, wait: true, everything: Overview);
+        Console.WriteLine($"Raccoon: loaded {_streamer.LoadedSectors}/{_streamer.TotalSectors} sectors ({_streamer.TriangleCount} triangles) in {timer.ElapsedMilliseconds} ms");
     }
 
     /// <summary>Close-up view of the raccoon from <paramref name="degrees"/> around it (0 = facing it).</summary>
@@ -157,12 +168,12 @@ public class RaccoonGame : Game
         if (GamePad.GetState(PlayerIndex.One).Buttons.Back == ButtonState.Pressed || Keyboard.GetState().IsKeyDown(Keys.Escape))
             Exit();
 
-        if (_world is null)
-        {
-            if (!_worldTask.IsCompleted) { base.Update(gameTime); return; }
-            _world = _worldTask.Result; // rethrows if the build failed
-            _world.Upload(GraphicsDevice);
-        }
+        // Desktop: [ / ] or PageUp / PageDown step through the levels.
+        var keys = Keyboard.GetState();
+        int step = keys.IsKeyDown(Keys.OemCloseBrackets) || keys.IsKeyDown(Keys.PageDown) ? 1
+                 : keys.IsKeyDown(Keys.OemOpenBrackets) || keys.IsKeyDown(Keys.PageUp) ? -1 : 0;
+        if (step != 0 && !_levelKeyDown) LoadLevel(_level.Number + step);
+        _levelKeyDown = step != 0;
 
         float dt = MathF.Min((float)gameTime.ElapsedGameTime.TotalSeconds, 1f / 30f);
         if (CapturePath != null) dt = 1f / 60f; // deterministic captures regardless of machine speed
@@ -178,7 +189,8 @@ public class RaccoonGame : Game
         float moving = Math.Clamp(_raccoon.Velocity.Length() / RaccoonController.RunSpeed, 0f, 1f);
         _camera.Update(_raccoon.Position, _raccoon.GroundY, _raccoon.Yaw, moving, _controls.LookDelta, dt);
         _camera.UpdateMatrices(GraphicsDevice.Viewport.AspectRatio);
-        _world.UpdateFades(_raccoon.Position, new Vector2(_camera.Eye.X, _camera.Eye.Z), dt);
+        _streamer.Update(_raccoon.Position, GraphicsDevice, wait: CapturePath != null, everything: Overview);
+        _streamer.UpdateFades(_raccoon.Position, new Vector2(_camera.Eye.X, _camera.Eye.Z), dt);
 
         base.Update(gameTime);
     }
@@ -187,11 +199,17 @@ public class RaccoonGame : Game
     {
         var device = GraphicsDevice;
         device.Clear(ClearOptions.Target | ClearOptions.DepthBuffer, Night, 1f, 0);
-        if (_world is null) { base.Draw(gameTime); return; } // still building: plain night sky
-
         _camera.UpdateMatrices(device.Viewport.AspectRatio);
         _effect.View = PreviewAngle is float angle ? PreviewView(angle) : _camera.View;
         _effect.Projection = _camera.Projection;
+        if (Overview)
+        {
+            var center = new Vector3(_chunk.Width / 2f, 0, _chunk.Height / 2f);
+            float span = MathF.Max(_chunk.Width / device.Viewport.AspectRatio, _chunk.Height) * 0.5f + 2f;
+            _effect.View = Matrix.CreateLookAt(center + new Vector3(0, span / MathF.Tan(MathHelper.ToRadians(20f)), span * 0.35f), center, Vector3.Up);
+            _effect.Projection = Matrix.CreatePerspectiveFieldOfView(MathHelper.ToRadians(40f), device.Viewport.AspectRatio, 1f, 1000f);
+            _effect.FogEnabled = false;
+        }
         _effect.World = Matrix.Identity;
         _effect.Alpha = 1f;
         _sky.Draw(_spriteBatch, device, _effect.View, _effect.Projection, Matrix.Invert(_effect.View).Translation, (float)gameTime.TotalGameTime.TotalSeconds);
@@ -202,17 +220,19 @@ public class RaccoonGame : Game
         device.SamplerStates[0] = SamplerState.LinearClamp;
 
         DrawSkirt(device);
-        _world.Static.Draw(device, _effect);
+        foreach (var sector in _streamer.Visible) sector.Static.Draw(device, _effect);
         _raccoonModel.Draw(device, _effect, _raccoon, _camera.Eye);
         DrawShadow(device);
         DrawNoise(device);
 
         // House tops and tree crowns last, see-through while the raccoon is behind them.
         device.DepthStencilState = DepthStencilState.Default;
-        foreach (var group in _world.FadeGroups)
-            group.Mesh.Draw(device, _effect, group.Alpha);
+        if (!Overview || OverviewRoofs)
+            foreach (var sector in _streamer.Visible)
+                foreach (var group in sector.FadeGroups)
+                    group.Mesh.Draw(device, _effect, Overview ? 1f : group.Alpha);
 
-        DrawControls();
+        if (!Overview) DrawControls();
 
         if (CapturePath != null && ++_frame == CaptureFrame)
         {
@@ -413,7 +433,7 @@ public class RaccoonGame : Game
 
     protected override void UnloadContent()
     {
-        _world?.Dispose();
+        _streamer?.Dispose();
         _raccoonModel?.Dispose();
         _sky?.Dispose();
         base.UnloadContent();

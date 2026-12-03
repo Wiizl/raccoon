@@ -5,10 +5,11 @@ using Raccoon.Rendering;
 namespace Raccoon.World;
 
 /// <summary>
-/// Builds the 3D scenery for a chunk in the smooth low-poly, toon-shaded style: every tile maps to simple
-/// shapes made in code (ground quads, boxes, rounded bushes and trees, gable roofs), with dark outlines.
-/// Static scenery is one mesh. House tops (upper walls + roof) and tree crowns are separate meshes so they
-/// can fade out while they stand between the camera and the raccoon.
+/// Builds the 3D scenery for one rectangular area of a level (a streaming sector, see <see cref="WorldStreamer"/>) in the
+/// smooth low-poly, toon-shaded style: every tile maps to simple shapes made in code (ground quads, boxes, rounded bushes
+/// and trees, gable roofs), with dark outlines. Static scenery is one mesh. House tops (upper walls and roofs) and tree
+/// crowns are separate meshes so they can fade out while they stand between the camera and the raccoon.
+/// A house is built by the sector that holds the center of its footprint, so it is always one piece.
 /// Units are tiles: X east, Y up, Z south; the walking surface is y = 0.
 /// </summary>
 public sealed class Scenery : IDisposable
@@ -17,6 +18,7 @@ public sealed class Scenery : IDisposable
     public const float RoadDepth = 0.06f;
 
     private const float WallHeight = 1.375f, WallSplit = 0.5f, WallThickness = 0.12f;
+    private const float DoorHeight = 0.92f, LintelY = 0.98f;
     private const float RoofRise = 0.85f, RoofOverhang = 0.2f;
     private const float FenceHeight = 0.66f, HedgeHeight = 0.62f;
 
@@ -26,12 +28,21 @@ public sealed class Scenery : IDisposable
     private static readonly Color DirtA = new(88, 66, 70), DirtB = new(72, 54, 60);
     private static readonly Color DeckA = new(122, 90, 82), DeckB = new(100, 72, 68);
     private static readonly Color Sidewalk = new(104, 108, 130), Seam = new(80, 84, 106);
+    private static readonly Color DrivewayA = new(92, 94, 112), DrivewayB = new(84, 86, 104);
     private static readonly Color Road = new(44, 46, 64), RoadLine = new(204, 184, 116), Curb = new(120, 124, 146);
     private static readonly Color Drain = new(18, 18, 28), DrainBar = new(88, 90, 110);
     private static readonly Color Hedge = new(40, 84, 68), HedgeTop = new(54, 104, 82);
-    private static readonly Color Wall = new(150, 132, 162), Trim = new(186, 174, 196), Door = new(104, 66, 70), Floor = new(92, 70, 66);
+    private static readonly Color Trim = new(186, 174, 196), Door = new(104, 66, 70), DoorLocked = new(84, 52, 62), Brass = new(230, 196, 110);
+    private static readonly Color GarageDoorColor = new(150, 150, 168), GarageGroove = new(118, 118, 138);
+    private static readonly Color InteriorWall = new(170, 156, 168);
     private static readonly Color WindowLit = new(255, 208, 120), WindowDark = new(52, 58, 92), PorchLight = new(255, 232, 160);
-    private static readonly Color Roof = new(104, 70, 116), RoofRidge = new(72, 48, 84);
+    private static readonly (Color Roof, Color Ridge)[] Roofs =
+    {
+        (new(104, 70, 116), new(72, 48, 84)),
+        (new(78, 82, 116), new(56, 58, 86)),
+        (new(118, 74, 78), new(84, 52, 58)),
+        (new(70, 96, 100), new(50, 70, 74)),
+    };
     private static readonly Color Fence = new(150, 114, 100), FenceDark = new(124, 94, 86);
     private static readonly Color Trunk = new(98, 70, 66), Leaves = new(42, 88, 74), LeavesLight = new(58, 110, 88), LeavesDark = new(32, 70, 62);
     private static readonly Color Bush = new(46, 100, 76), BushLight = new(62, 122, 90);
@@ -43,6 +54,8 @@ public sealed class Scenery : IDisposable
     {
         public required SceneMesh Mesh;
         public required Box2 Region;
+        /// <summary>Opacity while faded. Houses go almost clear so the rooms read well; tree crowns keep a hint of shape.</summary>
+        public float FadedAlpha = 0.18f;
         public float Alpha = 1f;
     }
 
@@ -52,17 +65,20 @@ public sealed class Scenery : IDisposable
 
     private readonly List<FadeGroup> _fadeGroups = new();
     private readonly Chunk _chunk;
+    private readonly TileRect _area;
     private readonly ToonMesh _sphere = ToonMesh.Sphere(14, 10);
     private readonly ToonMesh _smallSphere = ToonMesh.Sphere(8, 6);
     private readonly ToonMesh _trunk = ToonMesh.Tube(8, 1.25f, 0.8f);
 
-    /// <summary>Builds everything on the CPU (safe off the main thread). Call <see cref="Upload"/> before drawing.</summary>
-    public Scenery(Chunk chunk)
+    /// <summary>Builds the scenery of <paramref name="area"/> on the CPU (safe off the main thread). Call <see cref="Upload"/> before drawing.</summary>
+    public Scenery(Chunk chunk, TileRect area)
     {
         _chunk = chunk;
-        for (int z = 0; z < chunk.Height; z++)
-        for (int x = 0; x < chunk.Width; x++)
+        _area = area;
+        for (int z = area.Z0; z <= area.Z1; z++)
+        for (int x = area.X0; x <= area.X1; x++)
         {
+            if (!chunk.InBounds(x, z)) continue;
             BuildGround(x, z);
             switch (chunk.WallAt(x, z))
             {
@@ -76,8 +92,12 @@ public sealed class Scenery : IDisposable
             }
         }
         BuildHedges();
-        foreach (var house in FindHouses())
-            BuildHouse(house);
+        foreach (var house in chunk.Houses)
+        {
+            var c = house.Bounds.Center;
+            if (area.Contains((int)MathF.Floor(c.X), (int)MathF.Floor(c.Y)))
+                BuildHouse(house);
+        }
     }
 
     /// <summary>Creates the GPU buffers (main thread only).</summary>
@@ -95,7 +115,7 @@ public sealed class Scenery : IDisposable
     {
         foreach (var g in _fadeGroups)
         {
-            float target = SegmentHitsBox(camera, raccoon, g.Region) ? 0.18f : 1f;
+            float target = SegmentHitsBox(camera, raccoon, g.Region) ? g.FadedAlpha : 1f;
             g.Alpha += (target - g.Alpha) * (1f - MathF.Exp(-8f * dt));
         }
     }
@@ -152,6 +172,13 @@ public sealed class Scenery : IDisposable
                 m.Ground(x0, z0, x0 + 0.03f, z1, 0.004f, Seam);
                 if (tz % 2 == 0) m.Ground(x0, z0, x1, z0 + 0.03f, 0.004f, Seam);
                 break;
+            case Ground.Floor:
+                BuildFloor(tx, tz);
+                break;
+            case Ground.Driveway:
+                m.Ground(x0, z0, x1, z1, 0f, (Hash(tx, tz, 8) & 1) == 0 ? DrivewayA : DrivewayB);
+                if (tz % 3 == 0) m.Ground(x0, z0, x1, z0 + 0.03f, 0.004f, Seam);
+                break;
             case Ground.Road:
             case Ground.RoadLine:
                 m.Ground(x0, z0, x1, z1, -RoadDepth, Road);
@@ -187,13 +214,13 @@ public sealed class Scenery : IDisposable
     /// <summary>Hedges are merged into runs along each row so long hedges read as one shape.</summary>
     private void BuildHedges()
     {
-        for (int z = 0; z < _chunk.Height; z++)
+        for (int z = Math.Max(0, _area.Z0); z <= Math.Min(_chunk.Height - 1, _area.Z1); z++)
         {
-            for (int x = 0; x < _chunk.Width;)
+            for (int x = Math.Max(0, _area.X0); x <= Math.Min(_chunk.Width - 1, _area.X1);)
             {
                 if (_chunk.WallAt(x, z) != World.Wall.Hedge) { x++; continue; }
                 int end = x;
-                while (_chunk.WallAt(end + 1, z) == World.Wall.Hedge) end++;
+                while (end + 1 <= _area.X1 && _chunk.WallAt(end + 1, z) == World.Wall.Hedge) end++;
                 Static.Box(new Vector3(x + 0.02f, 0, z + 0.04f), new Vector3(end + 0.98f, HedgeHeight, z + 0.96f), Hedge);
                 for (int t = x; t <= end; t++)
                 {
@@ -279,77 +306,374 @@ public sealed class Scenery : IDisposable
         }
     }
 
+    // ---- Floors ----------------------------------------------------------------------------------
+
+    private static readonly Color WoodA = new(112, 84, 74), WoodB = new(100, 74, 66);
+    private static readonly Color Carpet = new(92, 82, 118), CarpetB = new(86, 76, 110);
+    private static readonly Color TileA = new(150, 150, 168), TileB = new(118, 118, 140);
+    private static readonly Color BathA = new(136, 164, 176), BathB = new(112, 140, 156);
+    private static readonly Color ConcreteFloor = new(92, 94, 108), ConcreteFloorB = new(86, 88, 102);
+
+    private void BuildFloor(int tx, int tz)
+    {
+        var m = Static;
+        float x0 = tx, z0 = tz, x1 = tx + 1, z1 = tz + 1;
+        const float y = 0.01f;
+        switch (_chunk.RoomAt(tx, tz))
+        {
+            case RoomType.Living:
+                for (int i = 0; i < 4; i++)
+                    m.Ground(x0, z0 + i * 0.25f, x1, z0 + (i + 1) * 0.25f, y, ((i + tx) & 1) == 0 ? WoodA : WoodB);
+                break;
+            case RoomType.Bedroom:
+                m.Ground(x0, z0, x1, z1, y, (Hash(tx, tz, 10) & 1) == 0 ? Carpet : CarpetB);
+                break;
+            case RoomType.Kitchen:
+            case RoomType.Bathroom:
+                var (a, b) = _chunk.RoomAt(tx, tz) == RoomType.Kitchen ? (TileA, TileB) : (BathA, BathB);
+                for (int i = 0; i < 2; i++)
+                for (int j = 0; j < 2; j++)
+                    m.Ground(x0 + i * 0.5f, z0 + j * 0.5f, x0 + (i + 1) * 0.5f, z0 + (j + 1) * 0.5f, y, ((i + j) & 1) == 0 ? a : b);
+                break;
+            default:
+                m.Ground(x0, z0, x1, z1, y, (Hash(tx, tz, 11) & 1) == 0 ? ConcreteFloor : ConcreteFloorB);
+                break;
+        }
+    }
+
     // ---- Houses ----------------------------------------------------------------------------------
 
-    private readonly record struct HouseRect(int X0, int Z0, int X1, int Z1); // inclusive tile bounds
-
-    /// <summary>Groups touching house tiles into houses (each is assumed to be a rectangle).</summary>
-    private List<HouseRect> FindHouses()
+    /// <summary>One tile edge seen from the tile inside the house: <see cref="Out"/> points to the neighbor.</summary>
+    private readonly record struct EdgeFrame(Vector3 Origin, Vector3 Along, Vector3 Out)
     {
-        var seen = new bool[_chunk.Width * _chunk.Height];
-        var houses = new List<HouseRect>();
-        for (int z = 0; z < _chunk.Height; z++)
-        for (int x = 0; x < _chunk.Width; x++)
+        public Vector3 P(float s, float y, float o) => Origin + Along * s + Out * o + Vector3.UnitY * y;
+
+        public static EdgeFrame For(int x, int z, int dx, int dz) => (dx, dz) switch
         {
-            if (_chunk.WallAt(x, z) != World.Wall.House || seen[z * _chunk.Width + x]) continue;
-            int x1 = x, z1 = z;
-            while (_chunk.WallAt(x1 + 1, z) == World.Wall.House) x1++;
-            while (_chunk.WallAt(x, z1 + 1) == World.Wall.House) z1++;
-            for (int zz = z; zz <= z1; zz++)
-            for (int xx = x; xx <= x1; xx++)
-                seen[zz * _chunk.Width + xx] = true;
-            houses.Add(new HouseRect(x, z, x1, z1));
-        }
-        return houses;
+            (0, -1) => new(new Vector3(x, 0, z), Vector3.UnitX, -Vector3.UnitZ),
+            (0, 1) => new(new Vector3(x, 0, z + 1), Vector3.UnitX, Vector3.UnitZ),
+            (-1, 0) => new(new Vector3(x, 0, z), Vector3.UnitZ, -Vector3.UnitX),
+            _ => new(new Vector3(x + 1, 0, z), Vector3.UnitZ, Vector3.UnitX),
+        };
     }
 
-    private void BuildHouse(HouseRect r)
+    private static void Box(SceneMesh m, EdgeFrame f, float s0, float s1, float o0, float o1, float y0, float y1, Color color, bool outline = true, bool lit = true)
     {
-        float x0 = r.X0, x1 = r.X1 + 1, z0 = r.Z0, z1 = r.Z1 + 1;
-        int doorTile = (r.X0 + r.X1) / 2;
-
-        // Lower walls, floor, door and porch light stay solid; the rest fades with the roof.
-        Walls(Static, x0, x1, z0, z1, 0f, WallSplit);
-        Static.Ground(x0 + WallThickness, z0 + WallThickness, x1 - WallThickness, z1 - WallThickness, 0.01f, Floor);
-        Static.Box(new Vector3(doorTile + 0.28f, 0, z1 - 0.02f), new Vector3(doorTile + 0.72f, 0.92f, z1 + 0.03f), Door);
-        Static.Box(new Vector3(doorTile + 0.62f, 0.42f, z1 + 0.03f), new Vector3(doorTile + 0.66f, 0.46f, z1 + 0.045f), WindowLit, outline: false, lit: false);
-        Static.Box(new Vector3(doorTile + 0.45f, 1.0f, z1), new Vector3(doorTile + 0.55f, 1.08f, z1 + 0.07f), PorchLight, outline: false, lit: false);
-
-        var top = new SceneMesh();
-        Walls(top, x0, x1, z0, z1, WallSplit, WallHeight);
-
-        // Windows: every other tile on the front, one per tile row on the sides.
-        for (int tx = r.X0; tx <= r.X1; tx++)
-        {
-            if (tx == doorTile || (tx - r.X0) % 2 != 1) continue;
-            bool lit = Hash(tx, r.Z1, 9) % 3 == 0;
-            Window(top, new Vector3(tx + 0.5f, 0.85f, z1), Vector3.UnitZ, lit);
-        }
-        for (int tz = r.Z0; tz <= r.Z1; tz++)
-        {
-            bool lit = Hash(r.X0, tz, 7) % 2 == 0;
-            Window(top, new Vector3(x0, 0.85f, tz + 0.5f), -Vector3.UnitX, lit);
-            Window(top, new Vector3(x1, 0.85f, tz + 0.5f), Vector3.UnitX, lit);
-        }
-
-        top.GableRoof(x0 - RoofOverhang, x1 + RoofOverhang, z0 - RoofOverhang, z1 + RoofOverhang,
-            WallHeight - 0.05f, WallHeight + RoofRise, Roof, Wall, RoofRidge);
-
-        _fadeGroups.Add(new FadeGroup { Mesh = top, Region = new Box2(x0 - 0.2f, z0 - 0.2f, x1 + 0.2f, z1 + 0.2f) });
+        var a = f.P(s0, y0, o0);
+        var b = f.P(s1, y1, o1);
+        m.Box(Vector3.Min(a, b), Vector3.Max(a, b), color, outline, lit);
     }
 
-    /// <summary>Four thin wall boxes between heights y0 and y1 (hollow, so a faded house shows its floor).</summary>
-    private static void Walls(SceneMesh m, float x0, float x1, float z0, float z1, float y0, float y1)
+    private static void FaceQuad(SceneMesh m, EdgeFrame f, float s0, float s1, float y0, float y1, float o, Color color) =>
+        m.Quad(f.P(s0, y0, o), f.P(s1, y0, o), f.P(s1, y1, o), f.P(s0, y1, o), f.Out, color);
+
+    private static Color MaterialColor(Material m) => m switch
     {
-        float t = WallThickness;
-        m.Box(new Vector3(x0, y0, z0), new Vector3(x1, y1, z0 + t), Wall);
-        m.Box(new Vector3(x0, y0, z1 - t), new Vector3(x1, y1, z1), Wall);
-        m.Box(new Vector3(x0, y0, z0 + t), new Vector3(x0 + t, y1, z1 - t), Wall);
-        m.Box(new Vector3(x1 - t, y0, z0 + t), new Vector3(x1, y1, z1 - t), Wall);
-        // Corner trim.
-        foreach (float cx in new[] { x0 - 0.02f, x1 - 0.06f })
-        foreach (float cz in new[] { z0 - 0.02f, z1 - 0.06f })
-            m.Box(new Vector3(cx, y0, cz), new Vector3(cx + 0.08f, y1, cz + 0.08f), Trim, outline: false);
+        Material.Planks => new Color(146, 112, 100),
+        Material.Brick => new Color(150, 84, 86),
+        Material.Concrete => new Color(128, 132, 148),
+        _ => new Color(178, 162, 178),
+    };
+
+    /// <summary>Surface detail on an outside wall face: board lines, brick courses, concrete panel seams (stucco stays plain).</summary>
+    private static void Finish(SceneMesh m, EdgeFrame f, Material material, float s0, float s1, float y0, float y1, float o, int seed)
+    {
+        float face = o + 0.004f;
+        switch (material)
+        {
+            case Material.Planks:
+            {
+                var line = new Color(112, 84, 78);
+                for (float y = 0.15f; y < y1; y += 0.15f)
+                    if (y > y0 + 0.01f) FaceQuad(m, f, s0, s1, y - 0.012f, y + 0.006f, face, line);
+                break;
+            }
+            case Material.Brick:
+            {
+                var mortar = new Color(170, 140, 146);
+                int row = 0;
+                for (float y = 0.11f; y < y1 + 0.11f; y += 0.11f, row++)
+                {
+                    float rowTop = MathF.Min(y, y1), rowBottom = MathF.Max(y - 0.11f, y0);
+                    if (rowTop <= y0) continue;
+                    if (y < y1) FaceQuad(m, f, s0, s1, y - 0.008f, y + 0.008f, face, mortar);
+                    float offset = (row + seed) % 2 == 0 ? 0f : 0.125f;
+                    for (float s = s0 + offset + 0.25f; s < s1 - 0.02f; s += 0.25f)
+                        FaceQuad(m, f, s - 0.008f, s + 0.008f, rowBottom, rowTop, face, mortar);
+                }
+                break;
+            }
+            case Material.Concrete:
+            {
+                var seam = new Color(104, 108, 124);
+                FaceQuad(m, f, s0 + 0.06f, s0 + 0.08f, y0, y1, face, seam);
+                if (y0 < 0.7f && y1 > 0.7f) FaceQuad(m, f, s0, s1, 0.69f, 0.71f, face, seam);
+                break;
+            }
+        }
+    }
+
+    private void BuildHouse(House house)
+    {
+        var top = new SceneMesh(); // upper walls and roofs: fades with the house
+        var wallColor = MaterialColor(house.Material);
+        var b = house.Bounds;
+
+        for (int z = b.Z0; z <= b.Z1; z++)
+        for (int x = b.X0; x <= b.X1; x++)
+        {
+            if (_chunk.HouseAt(x, z) != house.Id) continue;
+            foreach (var (dx, dz) in new[] { (0, -1), (-1, 0), (0, 1), (1, 0) })
+            {
+                bool outside = _chunk.HouseAt(x + dx, z + dz) != house.Id;
+                // Inner edges are drawn once, from the tile north or west of them.
+                if (!outside && (dx > 0 || dz > 0)) continue;
+                var edge = (dx, dz) switch
+                {
+                    (0, -1) => _chunk.NorthEdge(x, z),
+                    (0, 1) => _chunk.SouthEdge(x, z),
+                    (-1, 0) => _chunk.WestEdge(x, z),
+                    _ => _chunk.EastEdge(x, z),
+                };
+                if (edge == Edge.None) continue;
+                BuildEdge(house, top, EdgeFrame.For(x, z, dx, dz), edge, outside, wallColor, Hash(x * 4 + dx + 2, z * 4 + dz + 2, 12), _chunk.RoomAt(x, z));
+            }
+        }
+
+        // One gable roof per wing, ridge along its longer side.
+        var (roof, ridge) = Roofs[house.RoofColor % Roofs.Length];
+        foreach (var w in house.Wings)
+        {
+            float x0 = w.X0 - RoofOverhang, x1 = w.X1 + 1 + RoofOverhang, z0 = w.Z0 - RoofOverhang, z1 = w.Z1 + 1 + RoofOverhang;
+            float rise = 0.3f + 0.1f * Math.Min(w.Width, w.Depth);
+            top.GableRoof(x0, x1, z0, z1, WallHeight - 0.05f, WallHeight + rise, roof, wallColor, ridge, ridgeAlongZ: w.Depth > w.Width);
+        }
+
+        foreach (var f in _chunk.Furniture)
+            if (f.HouseId == house.Id)
+                BuildFurniture(f);
+
+        _fadeGroups.Add(new FadeGroup { Mesh = top, Region = new Box2(b.X0 - 0.2f, b.Z0 - 0.2f, b.X1 + 1.2f, b.Z1 + 1.2f), FadedAlpha = 0.08f });
+    }
+
+    /// <summary>
+    /// A wall, doorway or door on one tile edge. Outside walls are two layers: the house's material outside, paint inside.
+    /// The lower part is static; the upper part goes in <paramref name="top"/> and fades with the roof, so the rooms are visible.
+    /// </summary>
+    private void BuildEdge(House house, SceneMesh top, EdgeFrame f, Edge edge, bool outside, Color wallColor, uint hash, RoomType room)
+    {
+        const float t = WallThickness / 2f;
+        void Layer(SceneMesh m, float s0, float s1, float y0, float y1)
+        {
+            if (y1 <= y0) return;
+            if (outside)
+            {
+                Box(m, f, s0, s1, 0f, t, y0, y1, wallColor);
+                Box(m, f, s0, s1, -t, 0f, y0, y1, InteriorWall);
+                Finish(m, f, house.Material, s0, s1, y0, y1, t, (int)(hash & 1));
+            }
+            else Box(m, f, s0, s1, -t, t, y0, y1, InteriorWall);
+        }
+        void Solid(float s0, float s1, float y0, float y1)
+        {
+            Layer(Static, s0, s1, y0, MathF.Min(y1, WallSplit));
+            Layer(top, s0, s1, MathF.Max(y0, WallSplit), y1);
+        }
+
+        switch (edge)
+        {
+            case Edge.Wall:
+                Solid(-t, 1f + t, 0f, WallHeight);
+                if (outside && room is not (RoomType.Garage or RoomType.Storage) && hash % 3 != 0)
+                    Window(top, f.P(0.5f, 0.86f, t), f.Out, lit: (hash >> 4) % 3 == 0);
+                break;
+
+            case Edge.Doorway:
+                Solid(-t, 1f + t, LintelY, WallHeight);
+                Solid(-t, 0.08f, 0f, LintelY);
+                Solid(0.92f, 1f + t, 0f, LintelY);
+                break;
+
+            case Edge.Door:
+            case Edge.LockedDoor:
+                Solid(-t, 1f + t, LintelY, WallHeight);
+                Solid(-t, 0.1f, 0f, LintelY);
+                Solid(0.9f, 1f + t, 0f, LintelY);
+                if (edge == Edge.LockedDoor)
+                {
+                    Box(Static, f, 0.1f, 0.9f, -0.03f, 0.03f, 0f, DoorHeight, DoorLocked);
+                    Box(Static, f, 0.74f, 0.8f, 0.03f, 0.06f, 0.42f, 0.5f, Brass, outline: false, lit: false);
+                    Box(Static, f, 0.73f, 0.81f, 0.03f, 0.05f, 0.3f, 0.38f, Brass, outline: false, lit: false);
+                }
+                else
+                {
+                    // Standing open, swung into the house on its hinge. Fades with the roof so it never hides the raccoon inside.
+                    Box(top, f, 0.1f, 0.15f, -0.82f, -t, 0f, DoorHeight, Door);
+                }
+                if (outside)
+                {
+                    // Porch light over the door, and a doormat.
+                    Box(Static, f, 0.45f, 0.55f, t, t + 0.07f, 1.02f, 1.1f, PorchLight, outline: false, lit: false);
+                    Box(Static, f, 0.2f, 0.8f, t + 0.05f, t + 0.4f, 0f, 0.015f, new Color(96, 70, 80), outline: false);
+                }
+                break;
+
+            case Edge.GarageDoor:
+                Solid(-t, 1f + t, LintelY, WallHeight);
+                Box(Static, f, -t, 1f + t, -0.03f, 0.03f, 0f, WallSplit, GarageDoorColor);
+                Box(top, f, -t, 1f + t, -0.03f, 0.03f, WallSplit, LintelY, GarageDoorColor);
+                for (float y = 0.2f; y < LintelY; y += 0.2f)
+                    FaceQuad(y < WallSplit ? Static : top, f, -t, 1f + t, y - 0.012f, y + 0.012f, 0.034f, GarageGroove);
+                break;
+        }
+    }
+
+    // ---- Furniture -------------------------------------------------------------------------------
+
+    private static readonly Color FurnitureWood = new(118, 84, 74), FurnitureDark = new(92, 66, 62);
+    private static readonly Color Porcelain = new(214, 218, 232), Linen = new(204, 200, 220), Cardboard = new(156, 120, 88);
+    private static readonly Color[] Fabrics = { new(120, 96, 150), new(150, 90, 96), new(84, 120, 140), new(150, 132, 86) };
+    private static readonly Color[] CarPaint = { new(170, 70, 80), new(70, 110, 170), new(200, 196, 210), new(80, 140, 110) };
+
+    /// <summary>Which side of the rect is against a wall, as a unit step (defaults to north).</summary>
+    private (int Dx, int Dz) WallSide(TileRect r)
+    {
+        bool All(Func<int, Edge> edgeAt, int from, int to)
+        {
+            for (int i = from; i <= to; i++) if (!Chunk.Blocks(edgeAt(i)) && edgeAt(i) != Edge.Door) return false;
+            return true;
+        }
+        if (All(x => _chunk.NorthEdge(x, r.Z0), r.X0, r.X1)) return (0, -1);
+        if (All(x => _chunk.SouthEdge(x, r.Z1), r.X0, r.X1)) return (0, 1);
+        if (All(z => _chunk.WestEdge(r.X0, z), r.Z0, r.Z1)) return (-1, 0);
+        if (All(z => _chunk.EastEdge(r.X1, z), r.Z0, r.Z1)) return (1, 0);
+        return (0, -1);
+    }
+
+    private void BuildFurniture(Furniture item)
+    {
+        var m = Static;
+        var r = item.Rect;
+        float x0 = r.X0, z0 = r.Z0, x1 = r.X1 + 1, z1 = r.Z1 + 1;
+        uint h = Hash(r.X0, r.Z0, 13);
+        var (wx, wz) = WallSide(r);
+
+        void B(float ax, float ay, float az, float bx, float by, float bz, Color c, bool outline = true, bool lit = true) =>
+            m.Box(new Vector3(ax, ay, az), new Vector3(bx, by, bz), c, outline, lit);
+
+        // Coordinates relative to the wall: "back" is the side against the wall, "depth" goes out into the room.
+        // Returns a box spanning [s0,s1] along the wall and [d0,d1] out from it.
+        void Against(float s0, float s1, float d0, float d1, float y0, float y1, Color c, bool outline = true)
+        {
+            Vector3 a, b;
+            switch (wx, wz)
+            {
+                case (0, -1): a = new(x0 + s0, y0, z0 + d0); b = new(x0 + s1, y1, z0 + d1); break;
+                case (0, 1): a = new(x0 + s0, y0, z1 - d1); b = new(x0 + s1, y1, z1 - d0); break;
+                case (-1, 0): a = new(x0 + d0, y0, z0 + s0); b = new(x0 + d1, y1, z0 + s1); break;
+                default: a = new(x1 - d1, y0, z0 + s0); b = new(x1 - d0, y1, z0 + s1); break;
+            }
+            m.Box(Vector3.Min(a, b), Vector3.Max(a, b), c, outline);
+        }
+        float len = wz != 0 ? x1 - x0 : z1 - z0;     // along the wall
+        float depth = wz != 0 ? z1 - z0 : x1 - x0;   // out from the wall
+
+        switch (item.Kind)
+        {
+            case FurnitureKind.Bed:
+            {
+                // Head against the wall when the bed is pushed in end-first, else against the long wall.
+                var fabric = Fabrics[h % Fabrics.Length];
+                Against(0.06f, len - 0.06f, 0.04f, depth - 0.06f, 0f, 0.22f, FurnitureWood);
+                Against(0.1f, len - 0.1f, 0.08f, depth - 0.1f, 0.22f, 0.32f, Linen);
+                if (depth > len) // head at the wall
+                {
+                    Against(0.16f, len - 0.16f, 0.12f, 0.42f, 0.32f, 0.4f, Porcelain, outline: false);
+                    Against(0.08f, len - 0.08f, depth * 0.4f, depth - 0.08f, 0.3f, 0.36f, fabric);
+                }
+                else
+                {
+                    Against(0.12f, 0.42f, 0.14f, depth - 0.14f, 0.32f, 0.4f, Porcelain, outline: false);
+                    Against(len * 0.35f, len - 0.08f, 0.06f, depth - 0.08f, 0.3f, 0.36f, fabric);
+                }
+                break;
+            }
+            case FurnitureKind.Wardrobe:
+                Against(0.08f, len - 0.08f, 0.04f, 0.55f, 0f, 1.0f, FurnitureDark);
+                Against(len / 2f - 0.01f, len / 2f + 0.01f, 0.55f, 0.57f, 0.1f, 0.92f, FurnitureWood, outline: false);
+                break;
+            case FurnitureKind.Sofa:
+            {
+                var fabric = Fabrics[(h >> 3) % Fabrics.Length];
+                Against(0.06f, len - 0.06f, 0.08f, 0.8f, 0f, 0.24f, fabric);
+                Against(0.06f, len - 0.06f, 0.06f, 0.26f, 0.24f, 0.52f, new Color(fabric.ToVector3() * 0.85f));
+                Against(0.06f, 0.2f, 0.26f, 0.8f, 0.24f, 0.36f, new Color(fabric.ToVector3() * 0.85f));
+                Against(len - 0.2f, len - 0.06f, 0.26f, 0.8f, 0.24f, 0.36f, new Color(fabric.ToVector3() * 0.85f));
+                break;
+            }
+            case FurnitureKind.Table:
+            case FurnitureKind.Workbench:
+            {
+                float y = item.Kind == FurnitureKind.Table ? 0.38f : 0.46f;
+                B(x0 + 0.14f, y, z0 + 0.14f, x1 - 0.14f, y + 0.06f, z1 - 0.14f, FurnitureWood);
+                foreach (float lx in new[] { x0 + 0.18f, x1 - 0.24f })
+                foreach (float lz in new[] { z0 + 0.18f, z1 - 0.24f })
+                    B(lx, 0, lz, lx + 0.06f, y, lz + 0.06f, FurnitureDark, outline: false);
+                if (item.Kind == FurnitureKind.Workbench)
+                    B(x0 + 0.3f, y + 0.06f, z0 + 0.3f, x0 + 0.55f, y + 0.16f, z0 + 0.45f, new Color(170, 70, 80));
+                break;
+            }
+            case FurnitureKind.Counter:
+                Against(0.02f, len - 0.02f, 0.02f, 0.62f, 0f, 0.44f, new Color(140, 140, 162));
+                Against(0f, len, 0f, 0.66f, 0.44f, 0.49f, new Color(190, 186, 204));
+                Against(0.25f, 0.75f, 0.12f, 0.48f, 0.49f, 0.495f, new Color(80, 86, 110), outline: false); // sink
+                break;
+            case FurnitureKind.Fridge:
+                Against(0.12f, len - 0.12f, 0.04f, 0.7f, 0f, 0.95f, Porcelain);
+                Against(len - 0.24f, len - 0.2f, 0.7f, 0.74f, 0.5f, 0.75f, new Color(140, 144, 160), outline: false);
+                break;
+            case FurnitureKind.Tub:
+                Against(0.04f, len - 0.04f, 0.04f, depth - 0.1f, 0f, 0.3f, Porcelain);
+                Against(0.12f, len - 0.12f, 0.12f, depth - 0.18f, 0.3f, 0.305f, new Color(110, 150, 196), outline: false);
+                break;
+            case FurnitureKind.Toilet:
+                Against(0.3f, 0.7f, 0.04f, 0.22f, 0f, 0.46f, Porcelain);
+                Against(0.34f, 0.66f, 0.2f, 0.62f, 0f, 0.24f, Porcelain);
+                break;
+            case FurnitureKind.Shelf:
+                Against(0.06f, len - 0.06f, 0.04f, 0.4f, 0f, 0.92f, FurnitureWood);
+                for (int i = 0; i < 3; i++)
+                {
+                    var c = Fabrics[(h >> (i * 2)) % Fabrics.Length];
+                    float s = 0.2f + ((h >> (i * 3)) % 5) * 0.25f;
+                    if (s + 0.2f < len) Against(s, s + 0.2f, 0.4f, 0.48f, 0.3f * i + 0.05f, 0.3f * i + 0.2f, c, outline: false);
+                }
+                break;
+            case FurnitureKind.Boxes:
+                B(x0 + 0.12f, 0, z0 + 0.14f, x0 + 0.62f, 0.4f, z0 + 0.62f, Cardboard);
+                B(x0 + 0.42f, 0, z0 + 0.46f, x1 - 0.1f, 0.3f, z1 - 0.1f, new Color(Cardboard.ToVector3() * 0.9f));
+                B(x0 + 0.2f, 0.4f, z0 + 0.2f, x0 + 0.56f, 0.66f, z0 + 0.56f, new Color(Cardboard.ToVector3() * 1.08f));
+                break;
+            case FurnitureKind.Car:
+            {
+                var paint = CarPaint[h % CarPaint.Length];
+                var glass = new Color(40, 46, 74);
+                bool alongZ = z1 - z0 > x1 - x0;
+                float ix = alongZ ? 0.22f : 0.2f, iz = alongZ ? 0.2f : 0.22f;
+                B(x0 + ix, 0.14f, z0 + iz, x1 - ix, 0.46f, z1 - iz, paint);
+                float cx = alongZ ? 0.3f : 0.7f, cz = alongZ ? 0.7f : 0.3f;
+                B(x0 + cx, 0.46f, z0 + cz, x1 - cx, 0.74f, z1 - cz, glass);
+                B(x0 + cx + 0.02f, 0.74f, z0 + cz + 0.02f, x1 - cx - 0.02f, 0.77f, z1 - cz - 0.02f, paint, outline: false);
+                foreach (float fx in new[] { 0.16f, 0.72f })
+                foreach (float fz in new[] { 0.16f, 0.72f })
+                {
+                    float px = alongZ ? x0 + 0.14f + (x1 - x0 - 0.42f) * (fx < 0.5f ? 0 : 1) : x0 + 0.35f + (x1 - x0 - 0.98f) * (fx < 0.5f ? 0 : 1);
+                    float pz = alongZ ? z0 + 0.35f + (z1 - z0 - 0.98f) * (fz < 0.5f ? 0 : 1) : z0 + 0.14f + (z1 - z0 - 0.42f) * (fz < 0.5f ? 0 : 1);
+                    B(px, 0, pz, px + (alongZ ? 0.14f : 0.28f), 0.22f, pz + (alongZ ? 0.28f : 0.14f), new Color(24, 24, 34));
+                }
+                break;
+            }
+        }
     }
 
     /// <summary>A framed window centered at <paramref name="c"/> on a wall facing <paramref name="outward"/>.</summary>

@@ -9,14 +9,14 @@ Design for seeded level generation, chapters, missions and unlocks. Code referen
 - **Chapters = the districts already in GAME_DESIGN.md**, each with 15–25 missions on a Candy Crush style map. After the last hand-configured chapter, chapters repeat as harder "remixes", so it never ends.
 - **Everything that changes over time lives in JSON:** chapter list, difficulty curve, mission goals, and which level unlocks which raccoon, perk or threat.
 
-## 1. How maps are built today
+## 1. Status
 
-- `Chunk` is one hand-made 36×22 tile grid (`Data/chunks/test_chunk.json`) with ground, walls and decoration layers plus objects (spawn, den).
-- Houses are not placed as objects. They are rectangles of `H` tiles; `Scenery.FindHouses()` scans the grid and builds a house (walls, door, porch light, roof fade group) for each rectangle.
-- The chunk JSON already has `tags` (size, district, difficulty, entrances), but the loader ignores them.
-- Randomness: `Scenery.Hash(x, y, z)` (deterministic, good) and `new Random(11)` in `NightSky` (fixed seed, cosmetic only).
+Implemented (suburbs only): level numbers, seeds and difficulty from `Data/progression/chapters.json` (`Meta/Progression.cs`),
+the generator's own RNG with named forks (`World/Rng.cs`), the street-and-lots generator (`World/LevelGenerator.cs`), room-by-room
+house plans with wings, doors, locks, furniture and materials (`World/HousePlanner.cs`), sector streaming (`World/WorldStreamer.cs`),
+and tests (`Raccoon.Tests`): same level gives the same map, golden fingerprints for levels 1–60, every room reachable.
 
-This is a good base: gameplay and rendering only read a flat tile grid, so a generator only has to **output one big grid**, and `Scenery`, collision and the camera work unchanged.
+Not yet: mission goals, other chapters and themes, `unlocks.json`, loot and guard sockets, hand-made special lots.
 
 ## 2. Generation pipeline
 

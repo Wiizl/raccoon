@@ -1,19 +1,76 @@
-using System.Reflection;
-using System.Text.Json;
 using Microsoft.Xna.Framework;
 
 namespace Raccoon.World;
 
 /// <summary>What a tile's ground is made of. Purely visual (and sets the walking height).</summary>
-public enum Ground : byte { Grass, Path, Dirt, Deck, Sidewalk, Road, RoadLine }
+public enum Ground : byte { Grass, Path, Dirt, Deck, Sidewalk, Road, RoadLine, Floor, Driveway }
 
-/// <summary>Solid things on the walls/collision layer.</summary>
-public enum Wall : byte { None, Hedge, House, Fence, Tree }
+/// <summary>Solid things that fill (part of) a tile.</summary>
+public enum Wall : byte { None, Hedge, Fence, Tree, Furniture }
 
 /// <summary>Non-solid props.</summary>
 public enum Decoration : byte { None, Bush, Flowers, StormDrain }
 
-/// <summary>A point of interest from the chunk's object layer, in tile coordinates.</summary>
+/// <summary>
+/// What stands on the line between two tiles. House walls live on tile edges, not in tiles, so rooms are made of whole
+/// walkable tiles and pathfinding stays a plain grid where some steps between neighbors are blocked.
+/// </summary>
+public enum Edge : byte
+{
+    None,
+    /// <summary>Solid wall (outer or inner).</summary>
+    Wall,
+    /// <summary>Open gap between two rooms (passable).</summary>
+    Doorway,
+    /// <summary>Unlocked outside door (passable; drawn standing ajar).</summary>
+    Door,
+    /// <summary>Locked outside door (solid).</summary>
+    LockedDoor,
+    /// <summary>Closed garage door (solid).</summary>
+    GarageDoor,
+}
+
+public enum RoomType : byte { None, Living, Kitchen, Bathroom, Bedroom, Garage, Storage }
+
+/// <summary>Outer wall finish of a house.</summary>
+public enum Material : byte { Planks, Brick, Concrete, Stucco }
+
+public enum FurnitureKind : byte { Bed, Wardrobe, Sofa, Table, Counter, Fridge, Tub, Toilet, Shelf, Boxes, Car, Workbench }
+
+/// <summary>Rectangle of tiles, bounds inclusive.</summary>
+public readonly record struct TileRect(int X0, int Z0, int X1, int Z1)
+{
+    public int Width => X1 - X0 + 1;
+    public int Depth => Z1 - Z0 + 1;
+    public bool Contains(int x, int z) => x >= X0 && x <= X1 && z >= Z0 && z <= Z1;
+    public bool Overlaps(TileRect o) => X0 <= o.X1 && X1 >= o.X0 && Z0 <= o.Z1 && Z1 >= o.Z0;
+    public TileRect Union(TileRect o) => new(Math.Min(X0, o.X0), Math.Min(Z0, o.Z0), Math.Max(X1, o.X1), Math.Max(Z1, o.Z1));
+    public TileRect Offset(int dx, int dz) => new(X0 + dx, Z0 + dz, X1 + dx, Z1 + dz);
+    public Vector2 Center => new((X0 + X1 + 1) / 2f, (Z0 + Z1 + 1) / 2f);
+}
+
+public sealed record Room(RoomType Type, TileRect Rect);
+
+public sealed record Furniture(FurnitureKind Kind, TileRect Rect, int HouseId);
+
+/// <summary>
+/// A house: rooms on one floor, grouped into wings (the main block plus optional garage, storage or bedroom wings),
+/// which together give L, T and U shaped footprints. Each wing gets its own roof.
+/// </summary>
+public sealed class House
+{
+    public required int Id { get; init; }
+    public required Material Material { get; init; }
+    /// <summary>Index into the renderer's roof palette.</summary>
+    public required int RoofColor { get; init; }
+    public required IReadOnlyList<Room> Rooms { get; init; }
+    public required IReadOnlyList<TileRect> Wings { get; init; }
+    /// <summary>Tile inside the house just behind the front door.</summary>
+    public required Point FrontDoor { get; init; }
+    public TileRect Bounds => Wings.Aggregate((a, b) => a.Union(b));
+}
+
+/// <summary>A point of interest, in tile coordinates.</summary>
 public readonly record struct ChunkObject(string Type, int X, int Y);
 
 /// <summary>Axis-aligned box on the ground plane, in world units (1 unit = 1 tile; X east, Z south).</summary>
@@ -23,56 +80,141 @@ public readonly record struct Box2(float MinX, float MinZ, float MaxX, float Max
 }
 
 /// <summary>
-/// One hand-designed piece of neighborhood (docs/GAME_DESIGN.md, "Level generation"): a tile grid with ground,
-/// walls/collision and decoration layers plus an object layer. Gameplay only ever sees this flat grid;
-/// the voxel world is built from it for drawing.
-/// <para>Row <c>y</c> of the layout is world Z, so the top of the file is the north (far) edge of the screen.</para>
+/// The level as gameplay sees it: a flat tile grid with ground, walls and decoration layers, walls and doors on tile edges,
+/// houses with their rooms, furniture and points of interest. It is filled by <see cref="LevelGenerator"/>; gameplay only reads it.
+/// <para>Row <c>z</c> of the grid is world Z, so z = 0 is the north (far) edge.</para>
 /// </summary>
 public sealed class Chunk
 {
     public string Name { get; }
     public int Width { get; }
     public int Height { get; }
-    public IReadOnlyList<ChunkObject> Objects { get; }
+    public IReadOnlyList<ChunkObject> Objects => _objects;
+    public IReadOnlyList<House> Houses => _houses;
+    public IReadOnlyList<Furniture> Furniture => _furniture;
 
     private readonly Ground[] _ground;
     private readonly Wall[] _walls;
     private readonly Decoration[] _decoration;
+    private readonly Edge[] _edgeNorth; // (Width + 1) × (Height + 1): edge on the north side of tile (x, z)
+    private readonly Edge[] _edgeWest;  // (Width + 1) × (Height + 1): edge on the west side of tile (x, z)
+    private readonly short[] _house;    // 0 = outside, else House.Id
+    private readonly RoomType[] _room;
+    private readonly List<ChunkObject> _objects = new();
+    private readonly List<House> _houses = new();
+    private readonly List<Furniture> _furniture = new();
 
-    private Chunk(string name, int width, int height, Ground[] ground, Wall[] walls, Decoration[] decoration, List<ChunkObject> objects)
+    public Chunk(string name, int width, int height)
     {
         Name = name;
         Width = width;
         Height = height;
-        _ground = ground;
-        _walls = walls;
-        _decoration = decoration;
-        Objects = objects;
+        _ground = new Ground[width * height];
+        _walls = new Wall[width * height];
+        _decoration = new Decoration[width * height];
+        _house = new short[width * height];
+        _room = new RoomType[width * height];
+        _edgeNorth = new Edge[(width + 1) * (height + 1)];
+        _edgeWest = new Edge[(width + 1) * (height + 1)];
     }
 
     public bool InBounds(int x, int z) => x >= 0 && z >= 0 && x < Width && z < Height;
     public Ground GroundAt(int x, int z) => InBounds(x, z) ? _ground[z * Width + x] : Ground.Grass;
     public Wall WallAt(int x, int z) => InBounds(x, z) ? _walls[z * Width + x] : Wall.None;
     public Decoration DecorationAt(int x, int z) => InBounds(x, z) ? _decoration[z * Width + x] : Decoration.None;
+    /// <summary>Id of the house this tile is inside of, or 0.</summary>
+    public int HouseAt(int x, int z) => InBounds(x, z) ? _house[z * Width + x] : 0;
+    public RoomType RoomAt(int x, int z) => InBounds(x, z) ? _room[z * Width + x] : RoomType.None;
 
-    /// <summary>Walking surface height at a tile (the road sits one voxel below the curb).</summary>
+    private bool EdgeInBounds(int x, int z) => x >= 0 && z >= 0 && x <= Width && z <= Height;
+    public Edge NorthEdge(int x, int z) => EdgeInBounds(x, z) ? _edgeNorth[z * (Width + 1) + x] : Edge.None;
+    public Edge WestEdge(int x, int z) => EdgeInBounds(x, z) ? _edgeWest[z * (Width + 1) + x] : Edge.None;
+    public Edge SouthEdge(int x, int z) => NorthEdge(x, z + 1);
+    public Edge EastEdge(int x, int z) => WestEdge(x + 1, z);
+
+    public static bool Blocks(Edge e) => e is Edge.Wall or Edge.LockedDoor or Edge.GarageDoor;
+
+    /// <summary>Can one walk from tile (x, z) one step in direction (dx, dz) (a unit step on one axis)?</summary>
+    public bool CanStep(int x, int z, int dx, int dz)
+    {
+        int nx = x + dx, nz = z + dz;
+        if (!InBounds(nx, nz) || IsSolid(nx, nz)) return false;
+        Edge e = dx switch { -1 => WestEdge(x, z), 1 => EastEdge(x, z), _ => dz < 0 ? NorthEdge(x, z) : SouthEdge(x, z) };
+        return !Blocks(e);
+    }
+
+    /// <summary>True if the tile itself is blocked for walking (hedge, fence, furniture; a tree only at its trunk, so it counts as open).</summary>
+    public bool IsSolid(int x, int z) => WallAt(x, z) is Wall.Hedge or Wall.Fence or Wall.Furniture;
+
+    /// <summary>Walking surface height at a tile (the road sits a little below the curb).</summary>
     public float GroundHeight(int x, int z) => GroundAt(x, z) is Ground.Road or Ground.RoadLine ? -Scenery.RoadDepth : 0f;
 
     /// <summary>Center of the first object of this type on the ground plane (X, Z).</summary>
     public Vector2? FindObject(string type)
     {
-        foreach (var o in Objects)
+        foreach (var o in _objects)
             if (o.Type == type)
                 return new Vector2(o.X + 0.5f, o.Y + 0.5f);
         return null;
     }
 
-    // ---- Collision ------------------------------------------------------------------------------
+    public House? GetHouse(int id) => id > 0 && id <= _houses.Count ? _houses[id - 1] : null;
+
+    // ---- Editing (level generation only) --------------------------------------------------------
+
+    internal void SetGround(int x, int z, Ground g) { if (InBounds(x, z)) _ground[z * Width + x] = g; }
+    internal void SetWall(int x, int z, Wall w) { if (InBounds(x, z)) _walls[z * Width + x] = w; }
+    internal void SetDecoration(int x, int z, Decoration d) { if (InBounds(x, z)) _decoration[z * Width + x] = d; }
+    internal void SetHouse(int x, int z, int id, RoomType room)
+    {
+        if (!InBounds(x, z)) return;
+        _house[z * Width + x] = (short)id;
+        _room[z * Width + x] = room;
+    }
+    internal void SetNorthEdge(int x, int z, Edge e) { if (EdgeInBounds(x, z)) _edgeNorth[z * (Width + 1) + x] = e; }
+    internal void SetWestEdge(int x, int z, Edge e) { if (EdgeInBounds(x, z)) _edgeWest[z * (Width + 1) + x] = e; }
+    internal void AddObject(ChunkObject o) => _objects.Add(o);
+    internal void AddHouse(House h) => _houses.Add(h);
+    internal void AddFurniture(Furniture f) => _furniture.Add(f);
 
     /// <summary>
-    /// Collision boxes of one tile (grid-based tile collision + AABB, per the doc's stack table).
-    /// Houses and hedges fill their tile; fences are a post plus rails toward neighboring walls; trees block only at the trunk.
-    /// Outside the chunk counts as solid so the map edge is a wall.
+    /// Stable fingerprint of everything generated. Two levels with the same fingerprint are the same map;
+    /// the golden test compares these against a checked-in list.
+    /// </summary>
+    public ulong Fingerprint()
+    {
+        ulong h = StableHash.Of(Name);
+        h = StableHash.Add(h, Width);
+        h = StableHash.Add(h, Height);
+        h = StableHash.Add(h, System.Runtime.InteropServices.MemoryMarshal.AsBytes(_ground.AsSpan()));
+        h = StableHash.Add(h, System.Runtime.InteropServices.MemoryMarshal.AsBytes(_walls.AsSpan()));
+        h = StableHash.Add(h, System.Runtime.InteropServices.MemoryMarshal.AsBytes(_decoration.AsSpan()));
+        h = StableHash.Add(h, System.Runtime.InteropServices.MemoryMarshal.AsBytes(_edgeNorth.AsSpan()));
+        h = StableHash.Add(h, System.Runtime.InteropServices.MemoryMarshal.AsBytes(_edgeWest.AsSpan()));
+        h = StableHash.Add(h, System.Runtime.InteropServices.MemoryMarshal.AsBytes(_room.AsSpan()));
+        foreach (var house in _houses)
+        {
+            h = StableHash.Add(h, house.Id);
+            h = StableHash.Add(h, (long)house.Material);
+            h = StableHash.Add(h, house.RoofColor);
+            foreach (var w in house.Wings) h = StableHash.Add(StableHash.Add(StableHash.Add(StableHash.Add(h, w.X0), w.Z0), w.X1), w.Z1);
+        }
+        foreach (var f in _furniture)
+            h = StableHash.Add(StableHash.Add(StableHash.Add(h, (long)f.Kind), f.Rect.X0), f.Rect.Z0);
+        foreach (var o in _objects)
+            h = StableHash.Add(StableHash.Add(StableHash.Add(h, o.Type), o.X), o.Y);
+        return h;
+    }
+
+    // ---- Collision ------------------------------------------------------------------------------
+
+    /// <summary>Half the thickness of a house wall, in tiles.</summary>
+    public const float EdgeHalfThickness = 0.07f;
+
+    /// <summary>
+    /// Collision boxes of one tile (grid-based tile collision + AABB, per the doc's stack table): what fills the tile, plus
+    /// the walls and closed doors on its four edges. Hedges fill their tile; fences are a post plus rails toward neighboring
+    /// fences; trees block only at the trunk; furniture fills most of its tile. Outside the map counts as solid.
     /// </summary>
     public void CollisionBoxes(int x, int z, List<Box2> into)
     {
@@ -83,7 +225,6 @@ public sealed class Chunk
         }
         switch (WallAt(x, z))
         {
-            case Wall.House:
             case Wall.Hedge:
                 into.Add(new Box2(x, z, x + 1, z + 1));
                 break;
@@ -93,10 +234,19 @@ public sealed class Chunk
             case Wall.Fence:
                 foreach (var b in FenceBoxes(x, z)) into.Add(b);
                 break;
+            case Wall.Furniture:
+                into.Add(new Box2(x + 0.06f, z + 0.06f, x + 0.94f, z + 0.94f));
+                break;
         }
+
+        const float t = EdgeHalfThickness;
+        if (Blocks(NorthEdge(x, z))) into.Add(new Box2(x - t, z - t, x + 1 + t, z + t));
+        if (Blocks(SouthEdge(x, z))) into.Add(new Box2(x - t, z + 1 - t, x + 1 + t, z + 1 + t));
+        if (Blocks(WestEdge(x, z))) into.Add(new Box2(x - t, z - t, x + t, z + 1 + t));
+        if (Blocks(EastEdge(x, z))) into.Add(new Box2(x + 1 - t, z - t, x + 1 + t, z + 1 + t));
     }
 
-    /// <summary>Fence footprint: a center post plus a rail toward each neighbor it connects to. Shared with the voxel builder.</summary>
+    /// <summary>Fence footprint: a center post plus a rail toward each neighbor it connects to. Shared with the scenery builder.</summary>
     public IEnumerable<Box2> FenceBoxes(int x, int z)
     {
         const float lo = FenceInner / 16f, hi = 1f - FenceInner / 16f;
@@ -110,82 +260,5 @@ public sealed class Chunk
     /// <summary>Sixteenths of a tile between the tile edge and the fence; the fence is (16 − 2 × this) / 16 tiles thick.</summary>
     public const int FenceInner = 6;
 
-    private bool FenceConnects(int x, int z) => WallAt(x, z) is Wall.Fence or Wall.House or Wall.Hedge;
-
-    // ---- Loading --------------------------------------------------------------------------------
-
-    /// <summary>Loads a chunk shipped inside this assembly from Data/chunks/&lt;name&gt;.json.</summary>
-    public static Chunk LoadEmbedded(string name)
-    {
-        string resource = $"Raccoon.Data.chunks.{name}.json";
-        using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(resource)
-            ?? throw new FileNotFoundException($"Chunk resource '{resource}' not found.");
-        return Load(stream);
-    }
-
-    public static Chunk Load(Stream json)
-    {
-        using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
-        var root = doc.RootElement;
-        string name = root.GetProperty("name").GetString() ?? "chunk";
-        int width = root.GetProperty("width").GetInt32();
-        int height = root.GetProperty("height").GetInt32();
-        var layers = root.GetProperty("layers");
-
-        var ground = ParseLayer(layers, "ground", width, height, c => c switch
-        {
-            'g' => Ground.Grass,
-            'p' => Ground.Path,
-            'd' => Ground.Dirt,
-            'k' => Ground.Deck,
-            's' => Ground.Sidewalk,
-            'r' => Ground.Road,
-            'm' => Ground.RoadLine,
-            _ => throw new FormatException($"Unknown ground tile '{c}'."),
-        });
-        var walls = ParseLayer(layers, "walls", width, height, c => c switch
-        {
-            '.' => Wall.None,
-            'S' => Wall.Hedge,
-            'H' => Wall.House,
-            'F' => Wall.Fence,
-            'T' => Wall.Tree,
-            _ => throw new FormatException($"Unknown wall tile '{c}'."),
-        });
-        var decoration = ParseLayer(layers, "decoration", width, height, c => c switch
-        {
-            '.' => Decoration.None,
-            'b' => Decoration.Bush,
-            'f' => Decoration.Flowers,
-            'o' => Decoration.StormDrain,
-            _ => throw new FormatException($"Unknown decoration tile '{c}'."),
-        });
-
-        var objects = new List<ChunkObject>();
-        if (root.TryGetProperty("objects", out var objs))
-            foreach (var o in objs.EnumerateArray())
-                objects.Add(new ChunkObject(o.GetProperty("type").GetString() ?? "", o.GetProperty("x").GetInt32(), o.GetProperty("y").GetInt32()));
-
-        return new Chunk(name, width, height, ground, walls, decoration, objects);
-    }
-
-    private static T[] ParseLayer<T>(JsonElement layers, string layer, int width, int height, Func<char, T> map)
-    {
-        var rows = layers.GetProperty(layer);
-        if (rows.GetArrayLength() != height)
-            throw new FormatException($"Layer '{layer}' has {rows.GetArrayLength()} rows, expected {height}.");
-
-        var result = new T[width * height];
-        int y = 0;
-        foreach (var row in rows.EnumerateArray())
-        {
-            string line = row.GetString() ?? "";
-            if (line.Length != width)
-                throw new FormatException($"Layer '{layer}' row {y} has {line.Length} tiles, expected {width}.");
-            for (int x = 0; x < width; x++)
-                result[y * width + x] = map(line[x]);
-            y++;
-        }
-        return result;
-    }
+    private bool FenceConnects(int x, int z) => WallAt(x, z) is Wall.Fence or Wall.Hedge;
 }

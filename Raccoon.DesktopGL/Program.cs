@@ -4,11 +4,17 @@
 //   --demo                drive the raccoon with a scripted stick instead of real input
 //   --preview <degrees>   close-up camera on the raccoon from this angle (0 = in front, 90 = its left side)
 //   --pose idle|sneak|run hold a pose for the preview (sneak and run move the raccoon east)
+//   --level <n>           start on level n (default 1); [ and ] switch levels while playing
+//   --house <n>           start inside house n, behind its front door
+//   --overview            camera high above the whole level; --plan does the same with roofs hidden (floor plans)
 string? capture = null;
 int frame = 260;
 bool demo = false;
 float? preview = null;
 string? pose = null;
+int level = 1;
+int? house = null;
+bool overview = false, roofs = true;
 for (int i = 0; i < args.Length; i++)
 {
     if (args[i] == "--capture" && i + 1 < args.Length) capture = args[++i];
@@ -16,7 +22,11 @@ for (int i = 0; i < args.Length; i++)
     else if (args[i] == "--capture-frame" && i + 1 < args.Length) frame = int.Parse(args[++i]);
     else if (args[i] == "--preview" && i + 1 < args.Length) preview = float.Parse(args[++i], System.Globalization.CultureInfo.InvariantCulture);
     else if (args[i] == "--pose" && i + 1 < args.Length) pose = args[++i];
+    else if (args[i] == "--level" && i + 1 < args.Length) level = int.Parse(args[++i]);
+    else if (args[i] == "--house" && i + 1 < args.Length) house = int.Parse(args[++i]);
+    else if (args[i] == "--overview") overview = true;
+    else if (args[i] == "--plan") { overview = true; roofs = false; }
 }
 
-using var game = new Raccoon.RaccoonGame { CapturePath = capture, CaptureFrame = frame, DemoMode = demo, PreviewAngle = preview, PreviewPose = pose };
+using var game = new Raccoon.RaccoonGame { CapturePath = capture, CaptureFrame = frame, DemoMode = demo, PreviewAngle = preview, PreviewPose = pose, StartLevel = level, Overview = overview, OverviewRoofs = roofs, SpawnInHouse = house };
 game.Run();
