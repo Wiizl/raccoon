@@ -41,7 +41,7 @@ public class RaccoonGame : Game
     private readonly GraphicsDeviceManager _graphics;
     private BasicEffect _effect = null!;
     private SpriteBatch _spriteBatch = null!;
-    private Texture2D _circle = null!, _arrow = null!;
+    private Texture2D _circle = null!, _arrow = null!, _padlock = null!;
     private NightSky _sky = null!;
 
     private readonly TouchControls _controls = new();
@@ -50,6 +50,8 @@ public class RaccoonGame : Game
     private Chunk _chunk = null!;
     private WorldStreamer _streamer = null!;
     private Backdrop? _backdrop;
+    private Doors? _doors;
+    private readonly Dictionary<int, float> _houseAlpha = new();
     private bool _levelKeyDown;
     private RaccoonController _raccoon = null!;
     private readonly NoiseSystem _noise = new();
@@ -110,6 +112,7 @@ public class RaccoonGame : Game
         };
         _circle = MakeCircleTexture(GraphicsDevice, 128);
         _arrow = MakeArrowTexture(GraphicsDevice, 64);
+        _padlock = MakePadlockTexture(GraphicsDevice, 64);
         _sky = new NightSky(GraphicsDevice, _circle);
 
         _raccoonModel = new RaccoonModel(GraphicsDevice);
@@ -129,6 +132,14 @@ public class RaccoonGame : Game
         {
             bool sneak = PreviewPose == "sneak";
             _controls.Script = _ => (Vector2.UnitX, sneak);
+        }
+        else if (PreviewPose is "door" or "locked")
+        {
+            // Walk up to the door (north or south, whichever way the house is): it swings open, or the padlock shows.
+            var toDoor = _doors!.All.Where(d => d.Locked == (PreviewPose == "locked") && d.Out.Y != 0)
+                .OrderByDescending(d => _chunk.GetHouse(d.HouseId)!.LockedUp).ThenBy(d => d.Center.X).FirstOrDefault() is { } door
+                ? new Vector2(-door.Out.X, -door.Out.Y) : Vector2.Zero;
+            _controls.Script = t => (t < 0.3f ? new Vector2(0.3f, 0f) : toDoor, true);
         }
         else if (PreviewPose == "west")
         {
@@ -152,9 +163,16 @@ public class RaccoonGame : Game
         _backdrop?.Dispose();
         _backdrop = new Backdrop(_chunk);
         _backdrop.Upload(GraphicsDevice);
+        _doors?.Dispose();
+        _doors = new Doors(_chunk);
+        _doors.Upload(GraphicsDevice);
         var spawn = _chunk.FindObject("spawn") ?? new Vector2(_chunk.Width / 2f, _chunk.Height / 2f);
         if (SpawnInHouse is int id && _chunk.GetHouse(id) is { } house)
             spawn = new Vector2(house.FrontDoor.X + 0.5f, house.FrontDoor.Y + 0.5f);
+        // Door previews: start on the street side of a front door (locked or not) and walk up to it.
+        if (PreviewPose is "door" or "locked" && _doors.All.Where(d => d.Locked == (PreviewPose == "locked") && d.Out.Y != 0)
+                .OrderByDescending(d => _chunk.GetHouse(d.HouseId)!.LockedUp).ThenBy(d => d.Center.X).FirstOrDefault() is { } door)
+            spawn = door.Center + new Vector2(door.Out.X, door.Out.Y) * 1.6f;
         _raccoon = new RaccoonController(_chunk, spawn, _noise);
         _camera.Snap(_raccoon.Position, _raccoon.GroundY, _raccoon.Yaw);
         // The first frame waits for the sectors around the raccoon (no pop-in at the start).
@@ -193,6 +211,7 @@ public class RaccoonGame : Game
         var move = _controls.DirectionIsWorld ? _controls.Direction : _camera.PadToWorld(_controls.Direction);
         _noise.Update(dt);
         _raccoon.Update(dt, move, _controls.Sneaking);
+        _doors?.Update(_raccoon.Position, move, dt);
         _raccoonModel.Update(dt, _raccoon);
 
         float moving = Math.Clamp(_raccoon.Velocity.Length() / RaccoonController.RunSpeed, 0f, 1f);
@@ -200,6 +219,10 @@ public class RaccoonGame : Game
         _camera.UpdateMatrices(GraphicsDevice.Viewport.AspectRatio);
         _streamer.Update(_raccoon.Position, GraphicsDevice, wait: CapturePath != null, everything: Overview);
         _streamer.UpdateFades(_raccoon.Position, new Vector2(_camera.Eye.X, _camera.Eye.Z), dt);
+        _houseAlpha.Clear();
+        foreach (var sector in _streamer.Visible)
+            foreach (var group in sector.FadeGroups)
+                if (group.HouseId > 0) _houseAlpha[group.HouseId] = group.Alpha;
 
         base.Update(gameTime);
     }
@@ -231,6 +254,7 @@ public class RaccoonGame : Game
         DrawSkirt(device);
         _backdrop?.Draw(device, _effect);
         foreach (var sector in _streamer.Visible) sector.Static.Draw(device, _effect);
+        _doors?.Draw(device, _effect, _raccoon.Position, HouseAlpha);
         _raccoonModel.Draw(device, _effect, _raccoon, _camera.Eye);
         DrawShadow(device);
         DrawNoise(device);
@@ -238,7 +262,11 @@ public class RaccoonGame : Game
         // House tops and tree crowns last, see-through while the raccoon is behind them.
         if (!Overview || OverviewRoofs) DrawFadeGroups(device);
 
-        if (!Overview) DrawControls();
+        if (!Overview)
+        {
+            DrawPadlock();
+            DrawControls();
+        }
 
         if (CapturePath != null && ++_frame == CaptureFrame)
         {
@@ -280,6 +308,7 @@ public class RaccoonGame : Game
 
         _seeThrough.Sort((a, b) => b.Distance.CompareTo(a.Distance));
         device.DepthStencilState = DepthStencilState.DepthRead;
+        _doors?.DrawFaded(device, _effect, _raccoon.Position, HouseAlpha);
         foreach (var (_, group) in _seeThrough) group.Mesh.Draw(device, _effect, group.Alpha);
         device.DepthStencilState = DepthStencilState.Default;
     }
@@ -379,6 +408,28 @@ public class RaccoonGame : Game
     /// Always-visible controls: the movement pad (rim, arrows and a knob tinted by gait)
     /// and the Sneak button with a tiptoeing paw icon, lit blue while sneak mode is on.
     /// </summary>
+    /// <summary>Opacity of a house's roof and upper walls right now (1 when solid, or when its sector is not loaded).</summary>
+    private float HouseAlpha(int houseId) => Overview || !_houseAlpha.TryGetValue(houseId, out float a) ? 1f : a;
+
+    /// <summary>The padlock that pops up over a locked door (or garage door) the raccoon pushes against.</summary>
+    private void DrawPadlock()
+    {
+        if (_doors is not { PadlockLeft: > 0f } doors) return;
+        var vp = GraphicsDevice.Viewport;
+        var p = vp.Project(doors.PadlockAt, _effect.Projection, _effect.View, Matrix.Identity);
+        if (p.Z is < 0f or > 1f) return;
+        float age = Doors.PadlockTime - doors.PadlockLeft;
+        float pop = age < 0.15f ? 0.6f + 0.6f * (age / 0.15f) : age < 0.25f ? 1.2f - 2f * (age - 0.15f) : 1f;
+        float fade = Math.Clamp(doors.PadlockLeft / 0.35f, 0f, 1f);
+        float size = vp.Height * 0.075f * pop;
+        float bob = MathF.Sin(age * 6f) * vp.Height * 0.004f;
+        _spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp);
+        var at = new Vector2(p.X, p.Y + bob);
+        _spriteBatch.Draw(_circle, at, null, Color.Black * (0.35f * fade), 0f, new Vector2(_circle.Width / 2f), size * 1.5f / _circle.Width, SpriteEffects.None, 0f);
+        _spriteBatch.Draw(_padlock, at, null, Color.White * fade, 0f, new Vector2(_padlock.Width / 2f), size / _padlock.Width, SpriteEffects.None, 0f);
+        _spriteBatch.End();
+    }
+
     private void DrawControls()
     {
         _spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp);
@@ -442,6 +493,44 @@ public class RaccoonGame : Game
         return tex;
     }
 
+    /// <summary>A brass padlock icon: shackle on top, body with a dark keyhole.</summary>
+    private static Texture2D MakePadlockTexture(GraphicsDevice device, int size)
+    {
+        var data = new Color[size * size];
+        var brass = new Color(240, 200, 100);
+        var shackle = new Color(200, 204, 220);
+        var hole = new Color(60, 40, 40);
+        for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++)
+        {
+            float u = (x + 0.5f) / size, v = (y + 0.5f) / size;
+            Color c = Color.Transparent;
+            // Shackle: a ring (upper half plus legs) centered at (0.5, 0.36).
+            float dx = u - 0.5f, dy = v - 0.36f, r = MathF.Sqrt(dx * dx + dy * dy);
+            float ring = 0.04f - MathF.Abs(r - 0.2f);
+            if (dy > 0f) ring = MathF.Min(0.04f - MathF.Abs(MathF.Abs(dx) - 0.2f), 0.5f - v);
+            if (ring > 0f) c = shackle * Math.Clamp(ring * size, 0f, 1f);
+            // Body: rounded rectangle.
+            float bx = MathF.Abs(u - 0.5f) - 0.3f, by = MathF.Abs(v - 0.68f) - 0.22f;
+            float corner = 0.06f;
+            float qx = MathF.Max(bx + corner, 0f), qy = MathF.Max(by + corner, 0f);
+            float body = -(MathF.Sqrt(qx * qx + qy * qy) + MathF.Min(MathF.Max(bx + corner, by + corner), 0f) - corner);
+            if (body > 0f)
+            {
+                float shade = v > 0.8f ? 0.85f : 1f;
+                var bc = new Color((int)(brass.R * shade), (int)(brass.G * shade), (int)(brass.B * shade));
+                // Keyhole: a dot and a slot.
+                float kx = u - 0.5f, ky = v - 0.64f;
+                bool key = kx * kx + ky * ky < 0.06f * 0.06f || (MathF.Abs(kx) < 0.025f && ky > 0f && ky < 0.12f);
+                c = Color.Lerp(c, key ? hole : bc, Math.Clamp(body * size, 0f, 1f));
+            }
+            data[y * size + x] = c;
+        }
+        var tex = new Texture2D(device, size, size);
+        tex.SetData(data);
+        return tex;
+    }
+
     private static Texture2D MakeCircleTexture(GraphicsDevice device, int size)
     {
         var data = new Color[size * size];
@@ -476,6 +565,8 @@ public class RaccoonGame : Game
     {
         _streamer?.Dispose();
         _backdrop?.Dispose();
+        _doors?.Dispose();
+        _padlock?.Dispose();
         _raccoonModel?.Dispose();
         _sky?.Dispose();
         base.UnloadContent();

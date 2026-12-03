@@ -18,6 +18,7 @@ public sealed record ChapterConfig(
     Ramp Difficulty,
     Ramp LotsPerSide,
     Ramp LockedDoorChance,
+    Ramp LockedHouseChance,
     IReadOnlyList<string> Materials);
 
 /// <summary>
@@ -85,6 +86,7 @@ public sealed class Progression
                 ReadRamp(c, "difficulty"),
                 ReadRamp(c, "lotsPerSide"),
                 ReadRamp(c, "lockedDoorChance"),
+                ReadRamp(c, "lockedHouseChance"),
                 c.GetProperty("materials").EnumerateArray().Select(m => m.GetString() ?? "").ToList()));
         }
 

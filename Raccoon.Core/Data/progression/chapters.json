@@ -13,6 +13,8 @@
       "lotsPerSide": { "start": 3, "end": 7 },
       // Share of front and back doors that are locked (at least one way into every house always stays open).
       "lockedDoorChance": { "start": 0.15, "end": 0.6 },
+      // Chance that a house has every outer door locked (needs lockpicks; better loot). At most a quarter of the houses.
+      "lockedHouseChance": { "start": 0.0, "end": 0.35 },
       "materials": [ "planks", "brick", "concrete", "stucco" ]
     }
   ],

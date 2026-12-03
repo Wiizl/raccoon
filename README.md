@@ -67,6 +67,7 @@ Folders follow the modules in the design doc.
 * `World/Scenery.cs` — turns one area of the level into simple shapes (lawn, paths, driveways, road and curb, hedges, fences, trees, bushes, flowers, floors per room type, walls with material detail, doors, windows, porch lights, furniture, a gable roof per house wing).
   House tops and tree crowns are separate meshes that fade out while they stand between the camera and the raccoon, so the rooms show when it walks inside.
 * `World/WorldStreamer.cs` — loads the scenery of 16×16-tile sectors near the raccoon on a worker thread and frees far ones; `IsActive` is there for NPCs to sleep when far away.
+* `World/Doors.cs` — outer doors as moving panels: swing open when walked into, rattle and show a padlock when locked.
 * `World/Backdrop.cs` — scenery past the map edge (the street running on to road barriers, more houses and trees), looks only.
 * `Rendering/` — `SceneMesh` bakes toon shading into vertex colors for static scenery and adds an outline hull; `ToonMesh` (smooth spheres and tubes) and `ToonBatch` shade the animated raccoon each frame. Only MonoGame's built-in `BasicEffect` is used, so there are no shaders to build.
 * `Actors/RaccoonController.cs` — full-speed or sneak movement, movement noise, axis-separated collision with corner slipping.

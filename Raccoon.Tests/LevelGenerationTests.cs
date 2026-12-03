@@ -76,6 +76,7 @@ public class LevelGenerationTests
     public void EveryLevelIsPlayable()
     {
         var materials = new HashSet<Material>();
+        int totalLockedUp = 0;
         for (int n = 1; n <= 150; n++)
         {
             var level = Config.Level(n);
@@ -88,10 +89,17 @@ public class LevelGenerationTests
                 var rooms = house.Rooms.Select(r => r.Type).ToHashSet();
                 foreach (var required in new[] { RoomType.Living, RoomType.Kitchen, RoomType.Bathroom, RoomType.Bedroom })
                     Assert.Contains(required, rooms);
-                Assert.True(CountOpenOutsideDoors(chunk, house) >= 1, $"{level}: house {house.Id} has no unlocked door.");
+                // Open houses always have a way in; locked-up ones (better loot) need lockpicks for every door.
+                if (house.LockedUp) Assert.Equal(0, CountOpenOutsideDoors(chunk, house));
+                else Assert.True(CountOpenOutsideDoors(chunk, house) >= 1, $"{level}: house {house.Id} has no unlocked door.");
             }
+            int lockedUp = chunk.Houses.Count(h => h.LockedUp);
+            Assert.True(lockedUp <= chunk.Houses.Count / 4, $"{level}: {lockedUp} locked-up houses of {chunk.Houses.Count}.");
+            if (level.MissionIndex == 0) Assert.Equal(0, lockedUp); // a chapter starts with every house open
+            totalLockedUp += lockedUp;
         }
         Assert.Equal(4, materials.Count);
+        Assert.InRange(totalLockedUp, 10, 400);
     }
 
     [Fact]
