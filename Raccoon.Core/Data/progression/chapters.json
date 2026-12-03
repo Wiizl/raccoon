@@ -2,7 +2,7 @@
   // Chapters in play order (docs/LEVEL_GENERATION.md). Levels are numbered across chapters: suburbs is 1-20, the next chapter starts at 21.
   // A level's seed is derived from generatorVersion + chapter id + mission index + remix tier, so a level is the same on every device.
   // Bumping generatorVersion (or editing a chapter's generation values) changes existing levels: the golden test in Raccoon.Tests will say so.
-  "generatorVersion": 2,
+  "generatorVersion": 3,
   "chapters": [
     {
       "id": "suburbs",

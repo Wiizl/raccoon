@@ -32,7 +32,7 @@ public sealed class Scenery : IDisposable
     private static readonly Color DeckA = new(122, 90, 82), DeckB = new(100, 72, 68);
     private static readonly Color Sidewalk = new(104, 108, 130), Seam = new(80, 84, 106);
     private static readonly Color DrivewayA = new(92, 94, 112), DrivewayB = new(84, 86, 104);
-    private static readonly Color Road = new(44, 46, 64), RoadLine = new(204, 184, 116), Curb = new(120, 124, 146);
+    private static readonly Color Road = new(44, 46, 64), RoadLine = new(204, 184, 116), Curb = new(120, 124, 146), Crosswalk = new(178, 180, 198);
     private static readonly Color Drain = new(18, 18, 28), DrainBar = new(88, 90, 110);
     private static readonly Color Hedge = new(40, 84, 68), HedgeTop = new(54, 104, 82);
     private static readonly Color Trim = new(186, 174, 196);
@@ -191,14 +191,32 @@ public sealed class Scenery : IDisposable
                 break;
             case Ground.Road:
             case Ground.RoadLine:
+            case Ground.RoadLineNS:
+            case Ground.CrosswalkNS:
+            case Ground.CrosswalkEW:
+            {
                 m.Ground(x0, z0, x1, z1, -RoadDepth, Road);
+                float paint = -RoadDepth + 0.004f;
                 if (ground == Ground.RoadLine && tx % 2 == 0)
-                    m.Ground(x0 + 0.2f, z0 - 0.05f, x1 - 0.2f, z0 + 0.05f, -RoadDepth + 0.004f, RoadLine);
-                // Curb face where the sidewalk drops to the road.
+                    m.Ground(x0 + 0.2f, z0 - 0.05f, x1 - 0.2f, z0 + 0.05f, paint, RoadLine);
+                if (ground == Ground.RoadLineNS && tz % 2 == 0)
+                    m.Ground(x0 - 0.05f, z0 + 0.2f, x0 + 0.05f, z1 - 0.2f, paint, RoadLine);
+                // Zebra crossing: three bars per tile, running along the traffic.
+                for (int i = 0; i < 3 && ground is Ground.CrosswalkNS or Ground.CrosswalkEW; i++)
+                {
+                    float a = 0.08f + i * 0.33f, b = a + 0.18f;
+                    if (ground == Ground.CrosswalkNS) m.Ground(x0 + a, z0 + 0.06f, x0 + b, z1 - 0.06f, paint, Crosswalk);
+                    else m.Ground(x0 + 0.06f, z0 + a, x1 - 0.06f, z0 + b, paint, Crosswalk);
+                }
+                // Curb faces where a sidewalk drops to the road.
                 if (_chunk.GroundAt(tx, tz - 1) == Ground.Sidewalk)
                     m.Quad(new(x0, 0, z0), new(x1, 0, z0), new(x1, -RoadDepth, z0), new(x0, -RoadDepth, z0), Vector3.UnitZ, Curb);
                 if (_chunk.GroundAt(tx, tz + 1) == Ground.Sidewalk)
                     m.Quad(new(x0, 0, z1), new(x1, 0, z1), new(x1, -RoadDepth, z1), new(x0, -RoadDepth, z1), -Vector3.UnitZ, Curb);
+                if (_chunk.GroundAt(tx - 1, tz) == Ground.Sidewalk)
+                    m.Quad(new(x0, 0, z1), new(x0, 0, z0), new(x0, -RoadDepth, z0), new(x0, -RoadDepth, z1), Vector3.UnitX, Curb);
+                if (_chunk.GroundAt(tx + 1, tz) == Ground.Sidewalk)
+                    m.Quad(new(x1, 0, z0), new(x1, 0, z1), new(x1, -RoadDepth, z1), new(x1, -RoadDepth, z0), -Vector3.UnitX, Curb);
                 if (_chunk.DecorationAt(tx, tz) == Decoration.StormDrain)
                 {
                     // Den entrance: a dark grate against the curb.
@@ -208,6 +226,7 @@ public sealed class Scenery : IDisposable
                         m.Ground(x0 + 0.18f + i * 0.13f, z0 + 0.07f, x0 + 0.26f + i * 0.13f, z0 + 0.45f, y + 0.002f, Drain);
                 }
                 break;
+            }
         }
     }
 

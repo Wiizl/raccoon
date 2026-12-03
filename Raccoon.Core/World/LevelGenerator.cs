@@ -46,12 +46,15 @@ public static class LevelGenerator
         float locked = level.Chapter.LockedDoorChance.At(level.ChapterProgress);
         int lotsPerSide = Math.Max(1, (int)MathF.Round(level.Chapter.LotsPerSide.At(level.ChapterProgress)) + level.RemixTier);
 
-        // ---- Lot widths: north side rolled freely, south side rolled to the same street length ----
+        // ---- Blocks: cross streets split the main street into blocks of lots ----
+        // Every level has at least one intersection; long streets get two. Each block is rolled like a short street:
+        // north lot widths freely, south ones to the same length, so the cross streets line up on both sides.
         var layout = rng.Fork("lots");
-        var north = new List<int>();
-        for (int i = 0; i < lotsPerSide; i++) north.Add(layout.Between(MinLotWidth, MaxLotWidth));
-        int street = north.Sum();
-        var south = new List<int>();
+        int crossings = lotsPerSide >= 6 ? 2 : lotsPerSide >= 2 ? 1 : 0;
+        var blockLots = new int[crossings + 1];
+        for (int i = 0; i < blockLots.Length; i++) blockLots[i] = 1;
+        for (int left = lotsPerSide - blockLots.Length; left > 0; left--) blockLots[layout.Range(0, blockLots.Length)]++;
+
         // A length can be split into k lots if k × min ≤ length ≤ k × max for some k (19..27 can't, for example).
         static bool Splittable(int r)
         {
@@ -59,26 +62,46 @@ public static class LevelGenerator
                 if (r <= k * MaxLotWidth) return true;
             return false;
         }
-        int remaining = street;
-        while (remaining > 0)
+        var blocks = new List<(List<int> North, List<int> South)>();
+        foreach (int count in blockLots)
         {
-            var fits = Enumerable.Range(MinLotWidth, MaxLotWidth - MinLotWidth + 1)
-                .Where(w => w <= remaining && Splittable(remaining - w)).ToList();
-            int w = fits[layout.Range(0, fits.Count)];
-            south.Add(w);
-            remaining -= w;
+            var north = new List<int>();
+            for (int i = 0; i < count; i++) north.Add(layout.Between(MinLotWidth, MaxLotWidth));
+            var south = new List<int>();
+            int remaining = north.Sum();
+            while (remaining > 0)
+            {
+                var fits = Enumerable.Range(MinLotWidth, MaxLotWidth - MinLotWidth + 1)
+                    .Where(w => w <= remaining && Splittable(remaining - w)).ToList();
+                int w = fits[layout.Range(0, fits.Count)];
+                south.Add(w);
+                remaining -= w;
+            }
+            blocks.Add((north, south));
         }
 
-        int width = Margin + street + Margin;
+        int width = Margin + blocks.Sum(b => b.North.Sum()) + crossings * StreetRows.Length + Margin;
         int streetZ = LotDepth;
         int southZ = LotDepth + StreetRows.Length;
         int height = southZ + LotDepth;
         var chunk = new Chunk($"level{level.Number}", width, height);
 
-        // ---- Street ----
+        // ---- Streets ----
         for (int i = 0; i < StreetRows.Length; i++)
             for (int x = 0; x < width; x++)
                 chunk.SetGround(x, streetZ + i, StreetRows[i]);
+        var blockX = new List<int>();
+        int bx = Margin;
+        for (int b = 0; b < blocks.Count; b++)
+        {
+            blockX.Add(bx);
+            bx += blocks[b].North.Sum();
+            if (b < crossings)
+            {
+                BuildCrossStreet(chunk, bx, streetZ);
+                bx += StreetRows.Length;
+            }
+        }
         // Den entrance against the north curb at the west end, raccoon spawns on the sidewalk next to it.
         chunk.SetDecoration(0, streetZ + 2, Decoration.StormDrain);
         chunk.AddObject(new ChunkObject("den", 0, streetZ + 2));
@@ -88,7 +111,7 @@ public static class LevelGenerator
         // Locked-up houses (every outer door locked, needs lockpicks): rolled per lot, at most a quarter of the houses.
         float lockedHouse = level.Chapter.LockedHouseChance.At(level.ChapterProgress);
         var lockRoll = rng.Fork("locked-up");
-        int lots = north.Count + south.Count, lockedLeft = lots / 4;
+        int lots = blocks.Sum(b => b.North.Count + b.South.Count), lockedLeft = lots / 4;
         var lockedUp = new bool[lots];
         for (int i = 0; i < lots && lockedLeft > 0; i++)
             if (lockRoll.Chance(lockedHouse)) { lockedUp[i] = true; lockedLeft--; }
@@ -100,9 +123,10 @@ public static class LevelGenerator
 
         int houseId = 0;
         int lotIndex = 0;
-        foreach (var (widths, oz, mirror) in new[] { (north, 0, false), (south, southZ, true) })
+        for (int b = 0; b < blocks.Count; b++)
+        foreach (var (widths, oz, mirror) in new[] { (blocks[b].North, 0, false), (blocks[b].South, southZ, true) })
         {
-            int ox = Margin;
+            int ox = blockX[b];
             foreach (int w in widths)
             {
                 var frame = new LotFrame(ox, oz, w, mirror);
@@ -110,12 +134,38 @@ public static class LevelGenerator
                 ox += w;
                 lotIndex++;
             }
-            // Fence along the east side of the last lot.
+            // Fence along the east side of the block's last lot.
             var last = new LotFrame(ox, oz, 1, mirror);
             for (int z = 1; z < LotDepth - FrontYard - 1; z++)
                 last.Set(chunk, 0, z, (c, x, zz) => c.SetWall(x, zz, Wall.Fence));
         }
         return chunk;
+    }
+
+    /// <summary>
+    /// A north-south street across the whole map with its west sidewalk at column <paramref name="x0"/>: same profile as the
+    /// main street, a plain road where the two cross, and crosswalks where each street's sidewalks meet the other's road.
+    /// </summary>
+    private static void BuildCrossStreet(Chunk chunk, int x0, int streetZ)
+    {
+        int n = StreetRows.Length;
+        for (int z = 0; z < chunk.Height; z++)
+        for (int i = 0; i < n; i++)
+        {
+            int x = x0 + i;
+            var column = StreetRows[i] == Ground.RoadLine ? Ground.RoadLineNS : StreetRows[i];
+            bool inMain = z >= streetZ && z < streetZ + n;
+            if (!inMain) { chunk.SetGround(x, z, column); continue; }
+            var row = StreetRows[z - streetZ];
+            bool rowRoad = Chunk.IsRoad(row), columnRoad = Chunk.IsRoad(column);
+            chunk.SetGround(x, z, (rowRoad, columnRoad) switch
+            {
+                (false, false) => Ground.Sidewalk,
+                (false, true) => Ground.CrosswalkNS,  // main street's sidewalk crossing the cross street
+                (true, false) => Ground.CrosswalkEW,  // cross street's sidewalk crossing the main street
+                _ => Ground.Road,                     // the middle of the intersection
+            });
+        }
     }
 
     private static Material ParseMaterial(string name) => name switch

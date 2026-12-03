@@ -3,7 +3,19 @@ using Microsoft.Xna.Framework;
 namespace Raccoon.World;
 
 /// <summary>What a tile's ground is made of. Purely visual (and sets the walking height).</summary>
-public enum Ground : byte { Grass, Path, Dirt, Deck, Sidewalk, Road, RoadLine, Floor, Driveway }
+public enum Ground : byte
+{
+    Grass, Path, Dirt, Deck, Sidewalk, Road,
+    /// <summary>Road with the dashed center line on the tile's north edge (east-west street).</summary>
+    RoadLine,
+    Floor, Driveway,
+    /// <summary>Road with the dashed center line on the tile's west edge (north-south cross street).</summary>
+    RoadLineNS,
+    /// <summary>Crosswalk on a north-south road (zebra stripes run north-south, along the traffic).</summary>
+    CrosswalkNS,
+    /// <summary>Crosswalk on an east-west road.</summary>
+    CrosswalkEW,
+}
 
 /// <summary>Solid things that fill (part of) a tile.</summary>
 public enum Wall : byte { None, Hedge, Fence, Tree, Furniture }
@@ -156,7 +168,10 @@ public sealed class Chunk
     public bool IsSolid(int x, int z) => WallAt(x, z) is Wall.Hedge or Wall.Fence or Wall.Furniture;
 
     /// <summary>Walking surface height at a tile (the road sits a little below the curb).</summary>
-    public float GroundHeight(int x, int z) => GroundAt(x, z) is Ground.Road or Ground.RoadLine ? -Scenery.RoadDepth : 0f;
+    public float GroundHeight(int x, int z) => IsRoad(GroundAt(x, z)) ? -Scenery.RoadDepth : 0f;
+
+    /// <summary>Any road surface (it sits <see cref="Scenery.RoadDepth"/> below the curb).</summary>
+    public static bool IsRoad(Ground g) => g is Ground.Road or Ground.RoadLine or Ground.RoadLineNS or Ground.CrosswalkNS or Ground.CrosswalkEW;
 
     /// <summary>Center of the first object of this type on the ground plane (X, Z).</summary>
     public Vector2? FindObject(string type)
