@@ -17,8 +17,9 @@ public sealed class Scenery : IDisposable
     /// <summary>How far the road sits below the curb.</summary>
     public const float RoadDepth = 0.06f;
 
-    private const float WallHeight = 1.375f, WallSplit = 0.5f, WallThickness = 0.12f;
-    private const float DoorHeight = 0.92f, LintelY = 0.98f;
+    // Houses are about 12% larger than the first version, so the raccoon reads as a raccoon, not a person.
+    internal const float WallHeight = 1.55f, WallSplit = 0.5f, WallThickness = 0.12f;
+    internal const float DoorHeight = 1.04f, LintelY = 1.1f;
     private const float RoofRise = 0.85f, RoofOverhang = 0.2f;
     private const float FenceHeight = 0.66f, HedgeHeight = 0.62f;
 
@@ -32,7 +33,7 @@ public sealed class Scenery : IDisposable
     private static readonly Color Road = new(44, 46, 64), RoadLine = new(204, 184, 116), Curb = new(120, 124, 146);
     private static readonly Color Drain = new(18, 18, 28), DrainBar = new(88, 90, 110);
     private static readonly Color Hedge = new(40, 84, 68), HedgeTop = new(54, 104, 82);
-    private static readonly Color Trim = new(186, 174, 196), Door = new(104, 66, 70), DoorLocked = new(84, 52, 62), Brass = new(230, 196, 110);
+    private static readonly Color Trim = new(186, 174, 196);
     private static readonly Color GarageDoorColor = new(150, 150, 168), GarageGroove = new(118, 118, 138);
     private static readonly Color InteriorWall = new(170, 156, 168);
     private static readonly Color WindowLit = new(255, 208, 120), WindowDark = new(52, 58, 92), PorchLight = new(255, 232, 160);
@@ -60,6 +61,8 @@ public sealed class Scenery : IDisposable
         /// <summary>Opacity while faded. Houses go almost clear so the rooms read well; tree crowns keep a hint of shape.</summary>
         public float FadedAlpha = 0.18f;
         public float Alpha = 1f;
+        /// <summary>The house this group is the top of, or 0 (tree crowns).</summary>
+        public int HouseId;
     }
 
     public SceneMesh Static { get; } = new();
@@ -450,7 +453,7 @@ public sealed class Scenery : IDisposable
         foreach (var w in house.Wings)
         {
             float x0 = w.X0 - RoofOverhang, x1 = w.X1 + 1 + RoofOverhang, z0 = w.Z0 - RoofOverhang, z1 = w.Z1 + 1 + RoofOverhang;
-            float rise = 0.3f + 0.1f * Math.Min(w.Width, w.Depth);
+            float rise = 0.34f + 0.11f * Math.Min(w.Width, w.Depth);
             top.GableRoof(x0, x1, z0, z1, WallHeight - 0.05f, WallHeight + rise, roof, wallColor, ridge, ridgeAlongZ: w.Depth > w.Width);
         }
 
@@ -460,7 +463,7 @@ public sealed class Scenery : IDisposable
 
         // One box per wing (walls plus roof overhang), not the bounding box: the notch of an L-shaped house is outside.
         var regions = house.Wings.Select(w => new Box2(w.X0 - RoofOverhang, w.Z0 - RoofOverhang, w.X1 + 1 + RoofOverhang, w.Z1 + 1 + RoofOverhang)).ToList();
-        _fadeGroups.Add(new FadeGroup { Mesh = top, Regions = regions, FadedAlpha = 0.08f });
+        _fadeGroups.Add(new FadeGroup { Mesh = top, Regions = regions, FadedAlpha = 0.08f, HouseId = house.Id });
     }
 
     /// <summary>
@@ -492,7 +495,7 @@ public sealed class Scenery : IDisposable
             case Edge.Wall:
                 Solid(-t, 1f + t, 0f, WallHeight);
                 if (outside && room is not (RoomType.Garage or RoomType.Storage) && hash % 3 != 0)
-                    Window(top, f.P(0.5f, 0.86f, t), f.Out, lit: (hash >> 4) % 3 == 0);
+                    Window(top, f.P(0.5f, 0.97f, t), f.Out, lit: (hash >> 4) % 3 == 0);
                 break;
 
             case Edge.Doorway:
@@ -506,21 +509,11 @@ public sealed class Scenery : IDisposable
                 Solid(-t, 1f + t, LintelY, WallHeight);
                 Solid(-t, 0.1f, 0f, LintelY);
                 Solid(0.9f, 1f + t, 0f, LintelY);
-                if (edge == Edge.LockedDoor)
-                {
-                    Box(Static, f, 0.1f, 0.9f, -0.03f, 0.03f, 0f, DoorHeight, DoorLocked);
-                    Box(Static, f, 0.74f, 0.8f, 0.03f, 0.06f, 0.42f, 0.5f, Brass, outline: false, lit: false);
-                    Box(Static, f, 0.73f, 0.81f, 0.03f, 0.05f, 0.3f, 0.38f, Brass, outline: false, lit: false);
-                }
-                else
-                {
-                    // Standing open, swung into the house on its hinge. Fades with the roof so it never hides the raccoon inside.
-                    Box(top, f, 0.1f, 0.15f, -0.82f, -t, 0f, DoorHeight, Door);
-                }
+                // The door panel itself moves (it swings open when the raccoon walks into it): see Doors.
                 if (outside)
                 {
                     // Porch light over the door, and a doormat.
-                    Box(Static, f, 0.45f, 0.55f, t, t + 0.07f, 1.02f, 1.1f, PorchLight, outline: false, lit: false);
+                    Box(Static, f, 0.45f, 0.55f, t, t + 0.07f, 1.15f, 1.23f, PorchLight, outline: false, lit: false);
                     Box(Static, f, 0.2f, 0.8f, t + 0.05f, t + 0.4f, 0f, 0.015f, new Color(96, 70, 80), outline: false);
                 }
                 break;
@@ -687,7 +680,7 @@ public sealed class Scenery : IDisposable
     private static void Window(SceneMesh m, Vector3 c, Vector3 outward, bool lit)
     {
         var side = new Vector3(MathF.Abs(outward.Z), 0, MathF.Abs(outward.X)); // along the wall
-        var half = side * 0.27f + Vector3.UnitY * 0.22f;
+        var half = side * 0.3f + Vector3.UnitY * 0.25f;
         var frameOut = outward * 0.03f;
         m.Box(Vector3.Min(c - half - side * 0.04f - Vector3.UnitY * 0.04f, c - half + frameOut),
               Vector3.Max(c + half + side * 0.04f + Vector3.UnitY * 0.04f, c + half + frameOut), Trim, outline: false);
@@ -695,8 +688,8 @@ public sealed class Scenery : IDisposable
         m.Box(Vector3.Min(c - half + frameOut, c - half + glassOut), Vector3.Max(c + half + frameOut, c + half + glassOut),
               lit ? WindowLit : WindowDark, outline: false, lit: !lit);
         // Mullion.
-        m.Box(Vector3.Min(c - Vector3.UnitY * 0.22f - side * 0.02f, c + Vector3.UnitY * 0.22f + side * 0.02f + outward * 0.05f),
-              Vector3.Max(c - Vector3.UnitY * 0.22f - side * 0.02f, c + Vector3.UnitY * 0.22f + side * 0.02f + outward * 0.05f), Trim, outline: false);
+        m.Box(Vector3.Min(c - Vector3.UnitY * 0.25f - side * 0.02f, c + Vector3.UnitY * 0.25f + side * 0.02f + outward * 0.05f),
+              Vector3.Max(c - Vector3.UnitY * 0.25f - side * 0.02f, c + Vector3.UnitY * 0.25f + side * 0.02f + outward * 0.05f), Trim, outline: false);
     }
 
     private static uint Hash(int x, int y, int z = 0)

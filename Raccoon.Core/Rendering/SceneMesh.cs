@@ -131,10 +131,10 @@ public sealed class SceneMesh : IDisposable
     }
 
     /// <summary>Draws the outline then the surfaces. While see-through (<paramref name="alpha"/> &lt; 1) the outline is skipped.</summary>
-    public void Draw(GraphicsDevice device, BasicEffect effect, float alpha = 1f)
+    public void Draw(GraphicsDevice device, BasicEffect effect, float alpha = 1f, Matrix? world = null)
     {
         bool solid = alpha > 0.99f;
-        effect.World = Matrix.Identity;
+        effect.World = world ?? Matrix.Identity;
         if (solid && _outlineBuffer != null)
         {
             device.BlendState = BlendState.Opaque;
@@ -151,6 +151,7 @@ public sealed class SceneMesh : IDisposable
             DrawBuffer(device, effect, _mainBuffer, _mainTris);
         }
         effect.Alpha = 1f;
+        effect.World = Matrix.Identity;
         device.BlendState = BlendState.Opaque;
         device.RasterizerState = RasterizerState.CullCounterClockwise;
     }

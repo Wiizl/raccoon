@@ -22,9 +22,9 @@ public enum Edge : byte
     Wall,
     /// <summary>Open gap between two rooms (passable).</summary>
     Doorway,
-    /// <summary>Unlocked outside door (passable; drawn standing ajar).</summary>
+    /// <summary>Unlocked outside door (passable: it swings open when walked into, see <see cref="Doors"/>).</summary>
     Door,
-    /// <summary>Locked outside door (solid).</summary>
+    /// <summary>Locked outside door (solid until the raccoon can pick locks).</summary>
     LockedDoor,
     /// <summary>Closed garage door (solid).</summary>
     GarageDoor,
@@ -67,6 +67,10 @@ public sealed class House
     public required IReadOnlyList<TileRect> Wings { get; init; }
     /// <summary>Tile inside the house just behind the front door.</summary>
     public required Point FrontDoor { get; init; }
+    /// <summary>
+    /// Every outer door is locked: the way in needs lockpicks (bought or found). Meant for the houses with better loot.
+    /// </summary>
+    public bool LockedUp { get; init; }
     public TileRect Bounds => Wings.Aggregate((a, b) => a.Union(b));
 }
 
@@ -134,13 +138,13 @@ public sealed class Chunk
 
     public static bool Blocks(Edge e) => e is Edge.Wall or Edge.LockedDoor or Edge.GarageDoor;
 
-    /// <summary>Can one walk from tile (x, z) one step in direction (dx, dz) (a unit step on one axis)?</summary>
-    public bool CanStep(int x, int z, int dx, int dz)
+    /// <summary>Can one walk from tile (x, z) one step in direction (dx, dz) (a unit step on one axis)? <paramref name="lockpick"/> opens locked doors.</summary>
+    public bool CanStep(int x, int z, int dx, int dz, bool lockpick = false)
     {
         int nx = x + dx, nz = z + dz;
         if (!InBounds(nx, nz) || IsSolid(nx, nz)) return false;
         Edge e = dx switch { -1 => WestEdge(x, z), 1 => EastEdge(x, z), _ => dz < 0 ? NorthEdge(x, z) : SouthEdge(x, z) };
-        return !Blocks(e);
+        return !Blocks(e) || (lockpick && e == Edge.LockedDoor);
     }
 
     /// <summary>True if the tile itself is blocked for walking (hedge, fence, furniture; a tree only at its trunk, so it counts as open).</summary>
@@ -197,6 +201,7 @@ public sealed class Chunk
             h = StableHash.Add(h, house.Id);
             h = StableHash.Add(h, (long)house.Material);
             h = StableHash.Add(h, house.RoofColor);
+            h = StableHash.Add(h, house.LockedUp ? 1 : 0);
             foreach (var w in house.Wings) h = StableHash.Add(StableHash.Add(StableHash.Add(StableHash.Add(h, w.X0), w.Z0), w.X1), w.Z1);
         }
         foreach (var f in _furniture)

@@ -15,9 +15,9 @@ namespace Raccoon.World;
 /// </summary>
 public static class LevelGenerator
 {
-    public const int LotDepth = 24;
-    public const int FrontYard = 4;
-    public const int MinLotWidth = 14, MaxLotWidth = 18;
+    public const int LotDepth = 27;
+    public const int FrontYard = 5;
+    public const int MinLotWidth = 16, MaxLotWidth = 20;
     private const int Margin = 2; // grass strip at the west and east ends of the street
 
     // Street rows between the two lot rows: sidewalk ×2, road ×4 (center line on the third), sidewalk ×2.
@@ -83,6 +83,14 @@ public static class LevelGenerator
         chunk.AddObject(new ChunkObject("spawn", 1, streetZ + 1));
 
         // ---- Lots ----
+        // Locked-up houses (every outer door locked, needs lockpicks): rolled per lot, at most a quarter of the houses.
+        float lockedHouse = level.Chapter.LockedHouseChance.At(level.ChapterProgress);
+        var lockRoll = rng.Fork("locked-up");
+        int lots = north.Count + south.Count, lockedLeft = lots / 4;
+        var lockedUp = new bool[lots];
+        for (int i = 0; i < lots && lockedLeft > 0; i++)
+            if (lockRoll.Chance(lockedHouse)) { lockedUp[i] = true; lockedLeft--; }
+
         int houseId = 0;
         int lotIndex = 0;
         foreach (var (widths, oz, mirror) in new[] { (north, 0, false), (south, southZ, true) })
@@ -91,7 +99,7 @@ public static class LevelGenerator
             foreach (int w in widths)
             {
                 var frame = new LotFrame(ox, oz, w, mirror);
-                BuildLot(chunk, frame, rng.Fork("lot", lotIndex), ++houseId, locked, materials);
+                BuildLot(chunk, frame, rng.Fork("lot", lotIndex), ++houseId, locked, lockedUp[lotIndex], materials);
                 ox += w;
                 lotIndex++;
             }
@@ -142,13 +150,18 @@ public static class LevelGenerator
         }
     }
 
-    private static void BuildLot(Chunk chunk, LotFrame f, Rng rng, int houseId, float locked, IReadOnlyList<Material> materials)
+    private static void BuildLot(Chunk chunk, LotFrame f, Rng rng, int houseId, float locked, bool lockedUp, IReadOnlyList<Material> materials)
     {
         int frontRow = LotDepth - 1 - FrontYard;
         HousePlanner.Plan? plan = null;
         for (int attempt = 0; plan == null && attempt < 12; attempt++)
             plan = HousePlanner.Build(rng.Fork("house", attempt), f.Width, LotDepth, frontRow, locked, materials);
         if (plan == null) throw new InvalidOperationException($"No house fits lot {f}.");
+        if (lockedUp)
+        {
+            plan.SetN(plan.FrontDoorOutside.X, plan.FrontDoorOutside.Y, Edge.LockedDoor);
+            plan.SetN(plan.BackDoorInside.X, plan.BackDoorInside.Y, Edge.LockedDoor);
+        }
 
         // ---- House: floors, room map, walls and doors ----
         for (int z = 0; z < LotDepth; z++)
@@ -181,6 +194,7 @@ public static class LevelGenerator
             Rooms = plan.Rooms.Select(r => r with { Rect = f.Rect(r.Rect) }).ToList(),
             Wings = plan.Wings.Select(f.Rect).ToList(),
             FrontDoor = frontInside,
+            LockedUp = lockedUp,
         });
 
         // ---- Yard ----
@@ -297,16 +311,23 @@ public static class LevelGenerator
         var den = chunk.FindObject("den");
         if (spawn is null || den is null) return "Missing spawn or den.";
         var reached = Reachable(chunk, (int)spawn.Value.X, (int)spawn.Value.Y);
+        var picked = Reachable(chunk, (int)spawn.Value.X, (int)spawn.Value.Y, lockpick: true);
         if (!reached[(int)den.Value.Y * chunk.Width + (int)den.Value.X]) return "Den not reachable.";
         for (int z = 0; z < chunk.Height; z++)
         for (int x = 0; x < chunk.Width; x++)
-            if (chunk.HouseAt(x, z) > 0 && !chunk.IsSolid(x, z) && !reached[z * chunk.Width + x])
-                return $"House {chunk.HouseAt(x, z)} tile ({x}, {z}) not reachable.";
+        {
+            int id = chunk.HouseAt(x, z);
+            if (id == 0 || chunk.IsSolid(x, z)) continue;
+            // Open houses must be reachable as they are; locked-up ones once the raccoon can pick locks.
+            bool lockedUp = chunk.GetHouse(id)!.LockedUp;
+            if (!(lockedUp ? picked : reached)[z * chunk.Width + x])
+                return $"House {id} tile ({x}, {z}) not reachable{(lockedUp ? " even with lockpicks" : "")}.";
+        }
         return null;
     }
 
-    /// <summary>Tiles reachable on foot from (x, z), respecting walls, closed doors and solid tiles.</summary>
-    public static bool[] Reachable(Chunk chunk, int x, int z)
+    /// <summary>Tiles reachable on foot from (x, z), respecting walls, closed doors and solid tiles. With <paramref name="lockpick"/>, locked doors open.</summary>
+    public static bool[] Reachable(Chunk chunk, int x, int z, bool lockpick = false)
     {
         var seen = new bool[chunk.Width * chunk.Height];
         var stack = new Stack<Point>();
@@ -318,7 +339,7 @@ public static class LevelGenerator
             foreach (var (dx, dz) in Steps)
             {
                 int nx = p.X + dx, nz = p.Y + dz;
-                if (!chunk.CanStep(p.X, p.Y, dx, dz) || seen[nz * chunk.Width + nx]) continue;
+                if (!chunk.CanStep(p.X, p.Y, dx, dz, lockpick) || seen[nz * chunk.Width + nx]) continue;
                 seen[nz * chunk.Width + nx] = true;
                 stack.Push(new Point(nx, nz));
             }
