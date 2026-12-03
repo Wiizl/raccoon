@@ -4,7 +4,7 @@ Exported Nov 30, 2026. Live version: https://claude.ai/artifact/5TNtaty8hq6LjDQH
 
 ## Overview
 
-Raccoon Raid is a top-down stealth extraction roguelite for Android: each night you raid a procedurally assembled neighborhood for trash treasures and must get back to your den before sunrise, or lose your haul. "Raccoon Raid" is a working title.
+Raccoon Raid is a top-down stealth extraction roguelite for Android: each night you raid a procedurally generated neighborhood for trash treasures and must get back to your den before sunrise, or lose your haul. Progress runs along a chapter map of numbered missions, and free Endless nights keep the open push-your-luck raid. "Raccoon Raid" is a working title.
 
 **Pitch:** "One more house…" — a push-your-luck loop where greed is always tempting and every failure is the player's own choice.
 
@@ -12,7 +12,7 @@ Raccoon Raid is a top-down stealth extraction roguelite for Android: each night 
 
 - **Greed vs. safety.** You only keep what you carry home. Every decision is risk against reward.
 - **Sneaky and cozy.** Night mood, warm porch lights, funny animals and neighbors. Tense, never grim.
-- **Endless through systems, not hand-made levels.** Chunk-based neighborhoods, collections and districts produce the variety.
+- **Endless through systems, not hand-made levels.** Seeded, chunk-based neighborhoods grouped into chapters, plus collections, produce the variety.
 - **Ads as gifts.** Rewarded ads appear only at emotional peaks and are always opt-in.
 
 | Attribute | Target |
@@ -26,6 +26,11 @@ Raccoon Raid is a top-down stealth extraction roguelite for Android: each night 
 ## Core loop
 
 A night is a 3–5 minute raid that ends at the den; the only real decision, repeated all night, is whether to risk one more house.
+
+**Two modes, one den.** Both use the same generator, rules and den. See `docs/LEVEL_GENERATION.md` for seeds, chapters and unlocks.
+
+- **Missions (main progression).** A Candy Crush style chapter map of numbered levels: Suburbs 1–20, Campsite 21–40, and so on. Each mission is a fixed-seed map (the same for every player) with one goal, such as "haul 300 Scraps" or "find the golden fork", and earns 1–3 stars. Clearing a mission opens the next. New chapters, raccoons, perks and threats unlock by level number.
+- **Endless nights (free raids).** A random seed in any chapter already reached, with no goal except greed: the open push-your-luck loop below. This is where players grind Scraps and Album items, so a player stuck on a hard mission can raid, upgrade and come back stronger.
 
 ```
 Pick a neighborhood -> Sneak and search -> Head home?
@@ -45,8 +50,8 @@ The den feeds the next night, so even a failed raid moves the player forward a l
 
 **One night, step by step**
 
-1. **Pick a neighborhood** on the district map. Optionally accept a bounty ("find a golden fork").
-2. **Enter** from the den entrance (storm drain) at the map edge. The sunrise timer starts: 3 min in early districts, rising to 5 min.
+1. **Pick a night:** the next mission on the chapter map, or an Endless night in a reached chapter. Endless nights can carry a bounty ("find a golden fork").
+2. **Enter** from the den entrance (storm drain) at the map edge. The sunrise timer starts: 3 min in early chapters, rising to 5 min.
 3. **Raid:** sneak through yards, search containers, fill the backpack. Better loot sits in riskier spots.
 4. **Decide:** head home now, or push on. The sky brightens visibly in the last 60 s; the HUD shows distance back to the den.
 5. **Extract** by reaching the den or any extraction point before sunrise.
@@ -165,7 +170,7 @@ Neighborhoods are assembled from hand-designed chunks placed on a street grid, t
 
 Each chunk should get 2–3 visual variants (paint, fence type, props) so it reads as new even when the layout repeats.
 
-**Daily seed.** The same seed generates the same map for everyone, which enables the Daily Raid and its leaderboard for free.
+**Seeds.** Every map is generated from a seed, so one seed always gives the same map. Mission seeds are derived from the chapter and mission number (level 37 is the same everywhere); Endless nights use a random seed. Determinism rules and the config format are in `docs/LEVEL_GENERATION.md`.
 
 ## Progression and endless content
 
@@ -195,7 +200,7 @@ Long-term play comes from five layered systems; any one of them can be extended 
 - Zoom: faster, shorter searching patience.
 - Grandpa: sees the sunrise timer in advance, slow.
 
-**3. Districts.** Each district unlocks after a den level and adds new chunks, threats and loot tables:
+**3. Chapters (districts).** Each chapter is a district with 15–25 missions. Finishing a chapter's missions unlocks the next one, which adds new chunks, threats and loot tables. After the last chapter, chapters return as harder remixes, so the mission map never ends:
 
 1. Suburbs (dogs, porch lights, sprinklers)
 2. Downtown restaurant row (cats, cameras, dumpster jackpots)
@@ -208,7 +213,6 @@ Long-term play comes from five layered systems; any one of them can be extended 
 
 **5. Live content.**
 
-- **Daily Raid:** one shared seed, one leaderboard (value carried home).
 - **Bounties:** 3 rotating requests from neighborhood animals ("the crows want 5 shiny things").
 - **Weekend events:** Halloween candy night, Christmas wrapping-paper night, BBQ-season weekend.
 - **Seasons (later):** 6-week pass with cosmetics and a themed district remix.
@@ -276,9 +280,9 @@ Recommended stack: **MonoGame (C#, .NET for Android) in Visual Studio**, a smoot
 - `World/` — chunk loader, neighborhood generator (seeded), tilemap renderer, lighting.
 - `Actors/` — raccoon controller, guard base class with the shared alert state machine, concrete threats as data-driven configs.
 - `Gameplay/` — backpack, containers and loot tables, sunrise timer, noise system, chase mode.
-- `Meta/` — den, upgrades, gang, Trash Album, currencies, bounties, daily seed.
+- `Meta/` — den, upgrades, gang, Trash Album, currencies, bounties, chapter progression and unlocks.
 - `Services/` — ads, billing, analytics, save. Each behind an interface with a fake implementation for PC builds.
-- `Data/` — JSON for items, loot tables, upgrades, threats, districts. Designers tweak numbers without recompiling.
+- `Data/` — JSON for items, loot tables, upgrades, threats, chapters, unlocks. Designers tweak numbers without recompiling.
 
 **Art direction**
 
@@ -309,3 +313,4 @@ The MVP proves one thing: is a single suburbs night fun with placeholder art? Ta
 - [x] MonoGame or Godot? Decided: MonoGame.
 - [x] How harsh is the animal control penalty? A scaling rule is drafted in Threats and stealth; tune its weights during the week-3 fun check.
 - [x] Final art source? Decided: AI-generated and self-made low-poly models, no commissions.
+- [x] Hand-made levels, numbered levels or free raids? Decided: numbered missions on a chapter map as the main progression, plus free Endless nights. A shared-seed Daily Raid is dropped for now to keep scope down.
