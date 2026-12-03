@@ -4,7 +4,7 @@ using Raccoon.World;
 namespace Raccoon.Actors;
 
 /// <summary>How the raccoon is moving.</summary>
-public enum Gait { Idle, Sneak, Run }
+public enum Gait { Idle, Sneak, Run, Sprint }
 
 /// <summary>
 /// Raccoon movement on the flat ground plane with grid tile collision (docs/GAME_DESIGN.md, "Controls" and
@@ -16,14 +16,15 @@ public sealed class RaccoonController
 {
     public const float SneakSpeed = 0.9f; // tiles/s
     public const float RunSpeed = 2.5f;   // tiles/s
+    public const float SprintSpeed = 3.8f; // tiles/s, while the sprint button is held
     private const float Acceleration = 34f, Deceleration = 44f;
 
     // Movement noise: radius in tiles, and the distance walked between noise pulses (at full or sneak speed that is one pulse a second).
-    public const float RunNoiseRadius = 3.0f, SneakNoiseRadius = 0.9f;
-    private const float RunStepLength = RunSpeed, SneakStepLength = SneakSpeed;
+    public const float RunNoiseRadius = 3.0f, SneakNoiseRadius = 0.9f, SprintNoiseRadius = 4.5f;
+    private const float RunStepLength = RunSpeed, SneakStepLength = SneakSpeed, SprintStepLength = SprintSpeed;
 
     /// <summary>How easy the raccoon is to spot, for vision checks in later milestones (1 = running in the open).</summary>
-    public float Visibility => Gait switch { Gait.Run => 1f, Gait.Sneak => 0.5f, _ => 0.65f };
+    public float Visibility => Gait switch { Gait.Sprint => 1.2f, Gait.Run => 1f, Gait.Sneak => 0.5f, _ => 0.65f };
 
     /// <summary>Half size of the collision footprint, in tiles (narrow enough for one-tile gaps).</summary>
     public const float FootprintHalf = 0.24f;
@@ -54,10 +55,11 @@ public sealed class RaccoonController
 
     /// <param name="direction">Unit direction on the ground plane (X, Z), already turned to match the camera; zero when idle.</param>
     /// <param name="sneak">Sneak mode: slower and quieter.</param>
-    public void Update(float dt, Vector2 direction, bool sneak)
+    /// <param name="sprint">Sprint held: faster and much louder. Wins over sneak while held.</param>
+    public void Update(float dt, Vector2 direction, bool sneak, bool sprint = false)
     {
-        Gait = direction == Vector2.Zero ? Gait.Idle : sneak ? Gait.Sneak : Gait.Run;
-        float speed = Gait switch { Gait.Sneak => SneakSpeed, Gait.Run => RunSpeed, _ => 0f };
+        Gait = direction == Vector2.Zero ? Gait.Idle : sprint ? Gait.Sprint : sneak ? Gait.Sneak : Gait.Run;
+        float speed = Gait switch { Gait.Sneak => SneakSpeed, Gait.Run => RunSpeed, Gait.Sprint => SprintSpeed, _ => 0f };
 
         var target = direction * speed;
         float rate = target.LengthSquared() >= Velocity.LengthSquared() ? Acceleration : Deceleration;
@@ -73,11 +75,11 @@ public sealed class RaccoonController
 
         // Footsteps: one noise every step length actually walked.
         _sinceStep += Vector2.Distance(before, Position);
-        float stepLength = Gait == Gait.Sneak ? SneakStepLength : RunStepLength;
+        float stepLength = Gait switch { Gait.Sneak => SneakStepLength, Gait.Sprint => SprintStepLength, _ => RunStepLength };
         if (Gait != Gait.Idle && _sinceStep >= stepLength)
         {
             _sinceStep -= stepLength;
-            _noise.Emit(Position, Gait == Gait.Sneak ? SneakNoiseRadius : RunNoiseRadius);
+            _noise.Emit(Position, Gait switch { Gait.Sneak => SneakNoiseRadius, Gait.Sprint => SprintNoiseRadius, _ => RunNoiseRadius });
         }
         if (Gait == Gait.Idle) _sinceStep = MathF.Min(_sinceStep, stepLength * 0.5f);
 

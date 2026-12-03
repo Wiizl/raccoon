@@ -562,7 +562,8 @@ public sealed class Scenery : IDisposable
                 if (outside)
                 {
                     // Porch light over the door, and a doormat.
-                    Box(Static, f, 0.45f, 0.55f, t, t + 0.07f, 1.15f, 1.23f, PorchLight, outline: false, lit: false);
+                    // Above the lintel, so it belongs to the fading top (it would hang in the air when the roof fades).
+                    Box(top, f, 0.45f, 0.55f, t, t + 0.07f, 1.15f, 1.23f, PorchLight, outline: false, lit: false);
                     Box(Static, f, 0.2f, 0.8f, t + 0.05f, t + 0.4f, 0f, 0.015f, new Color(96, 70, 80), outline: false);
                 }
                 break;

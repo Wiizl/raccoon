@@ -80,7 +80,7 @@ public sealed class NightSky : IDisposable
 
         // Low over one end of the street (the street runs east-west, which is where the camera looks most), so it is often in view.
         float yaw = (rng.Chance(0.5f) ? MathHelper.PiOver2 : -MathHelper.PiOver2) + MathHelper.ToRadians(rng.NextFloat() * 50f - 25f);
-        float elevation = MathHelper.ToRadians(7f + rng.NextFloat() * 6f);
+        float elevation = MathHelper.ToRadians(3f + rng.NextFloat() * 2.5f);
         _moonDir = new Vector3(MathF.Cos(elevation) * MathF.Sin(yaw), MathF.Sin(elevation), MathF.Cos(elevation) * MathF.Cos(yaw));
 
         _moon?.Dispose();
@@ -178,13 +178,13 @@ public sealed class NightSky : IDisposable
             if (m.Z is >= 0f and <= 1f)
             {
                 var at = new Vector2(m.X, m.Y);
-                float disc = 50f * scale;
+                float disc = 60f * scale;
                 // Glow first (additive, two sizes for a soft falloff), brighter the fuller the moon.
                 float glow = 0.35f + 0.65f * _moonLit;
                 sb.Begin(SpriteSortMode.Deferred, BlendState.Additive, SamplerState.LinearClamp);
                 var origin = new Vector2(_glow.Width / 2f);
-                sb.Draw(_glow, at, null, new Color(110, 125, 175) * (0.7f * glow), 0f, origin, disc * 9f / _glow.Width, SpriteEffects.None, 0f);
-                sb.Draw(_glow, at, null, new Color(235, 225, 195) * (0.6f * glow), 0f, origin, disc * 3.2f / _glow.Width, SpriteEffects.None, 0f);
+                sb.Draw(_glow, at, null, new Color(110, 125, 175) * (1.0f * glow), 0f, origin, disc * 10f / _glow.Width, SpriteEffects.None, 0f);
+                sb.Draw(_glow, at, null, new Color(235, 225, 195) * (0.9f * glow), 0f, origin, disc * 3.6f / _glow.Width, SpriteEffects.None, 0f);
                 sb.End();
                 sb.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp);
                 sb.Draw(_moon, at, null, Color.White, 0f, new Vector2(_moon.Width / 2f), disc / _moon.Width, SpriteEffects.None, 0f);
