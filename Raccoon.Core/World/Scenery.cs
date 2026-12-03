@@ -49,11 +49,14 @@ public sealed class Scenery : IDisposable
     private static readonly Color Stem = new(52, 104, 72);
     private static readonly Color[] Flowers = { new(236, 150, 188), new(244, 218, 128), new(188, 170, 248) };
 
-    /// <summary>A mesh that fades when its ground footprint <see cref="Region"/> is between the camera and the raccoon.</summary>
+    /// <summary>
+    /// A mesh that fades when its ground footprint is between the camera and the raccoon (or the raccoon is inside it).
+    /// The footprint is one or more boxes, so an L, T or U shaped house does not fade while the raccoon stands in its notch.
+    /// </summary>
     public sealed class FadeGroup
     {
         public required SceneMesh Mesh;
-        public required Box2 Region;
+        public required IReadOnlyList<Box2> Regions;
         /// <summary>Opacity while faded. Houses go almost clear so the rooms read well; tree crowns keep a hint of shape.</summary>
         public float FadedAlpha = 0.18f;
         public float Alpha = 1f;
@@ -115,7 +118,9 @@ public sealed class Scenery : IDisposable
     {
         foreach (var g in _fadeGroups)
         {
-            float target = SegmentHitsBox(camera, raccoon, g.Region) ? g.FadedAlpha : 1f;
+            bool between = false;
+            foreach (var region in g.Regions) between |= SegmentHitsBox(camera, raccoon, region);
+            float target = between ? g.FadedAlpha : 1f;
             g.Alpha += (target - g.Alpha) * (1f - MathF.Exp(-8f * dt));
         }
     }
@@ -281,7 +286,7 @@ public sealed class Scenery : IDisposable
         crown.Ellipsoid(_sphere, baseC + new Vector3(-0.32f, 2.32f, 0.12f), new Vector3(0.46f, 0.4f, 0.46f), LeavesLight, yaw);
         crown.Ellipsoid(_sphere, baseC + new Vector3(0.36f, 2.18f, -0.22f), new Vector3(0.5f, 0.42f, 0.5f), LeavesLight, yaw);
         crown.Ellipsoid(_sphere, baseC + new Vector3(0.12f, 1.66f, 0.3f), new Vector3(0.5f, 0.36f, 0.5f), LeavesDark, yaw);
-        _fadeGroups.Add(new FadeGroup { Mesh = crown, Region = new Box2(tx - 0.35f, tz - 0.35f, tx + 1.35f, tz + 1.35f) });
+        _fadeGroups.Add(new FadeGroup { Mesh = crown, Regions = new[] { new Box2(tx - 0.35f, tz - 0.35f, tx + 1.35f, tz + 1.35f) } });
     }
 
     private void BuildBush(int tx, int tz)
@@ -453,7 +458,9 @@ public sealed class Scenery : IDisposable
             if (f.HouseId == house.Id)
                 BuildFurniture(f);
 
-        _fadeGroups.Add(new FadeGroup { Mesh = top, Region = new Box2(b.X0 - 0.2f, b.Z0 - 0.2f, b.X1 + 1.2f, b.Z1 + 1.2f), FadedAlpha = 0.08f });
+        // One box per wing (walls plus roof overhang), not the bounding box: the notch of an L-shaped house is outside.
+        var regions = house.Wings.Select(w => new Box2(w.X0 - RoofOverhang, w.Z0 - RoofOverhang, w.X1 + 1 + RoofOverhang, w.Z1 + 1 + RoofOverhang)).ToList();
+        _fadeGroups.Add(new FadeGroup { Mesh = top, Regions = regions, FadedAlpha = 0.08f });
     }
 
     /// <summary>
