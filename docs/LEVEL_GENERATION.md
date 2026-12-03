@@ -19,6 +19,8 @@ The generator is at version 3 (version 2: houses about 12% bigger; version 3: cr
 `chapters.json` makes some houses locked up (all outer doors locked, needs lockpicks): 0 at the start of a chapter, at most a quarter of the houses.
 
 Not yet: mission goals, other chapters and themes, `unlocks.json`, loot and guard sockets, hand-made special lots.
+Elevation (terraced lots with retaining walls and steps, height visual only so the 2D grid stays) is planned for after enemy AI,
+so it can be tuned against guards' sight lines.
 
 ## 2. Generation pipeline
 
