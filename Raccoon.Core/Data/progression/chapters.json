@@ -1,0 +1,21 @@
+{
+  // Chapters in play order (docs/LEVEL_GENERATION.md). Levels are numbered across chapters: suburbs is 1-20, the next chapter starts at 21.
+  // A level's seed is derived from generatorVersion + chapter id + mission index + remix tier, so a level is the same on every device.
+  // Bumping generatorVersion (or editing a chapter's generation values) changes existing levels: the golden test in Raccoon.Tests will say so.
+  "generatorVersion": 1,
+  "chapters": [
+    {
+      "id": "suburbs",
+      "name": "Suburbs",
+      "missions": 20,
+      "difficulty": { "start": 1.0, "end": 3.0 },
+      // Houses on each side of the street; more lots = a longer street.
+      "lotsPerSide": { "start": 3, "end": 7 },
+      // Share of front and back doors that are locked (at least one way into every house always stays open).
+      "lockedDoorChance": { "start": 0.15, "end": 0.6 },
+      "materials": [ "planks", "brick", "concrete", "stucco" ]
+    }
+  ],
+  // After the last chapter, chapters come back as harder remixes so the level map never ends.
+  "afterLastChapter": { "repeatFrom": "suburbs", "remixDifficultyBonus": 1.0 }
+}

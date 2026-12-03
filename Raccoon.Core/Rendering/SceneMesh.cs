@@ -74,37 +74,51 @@ public sealed class SceneMesh : IDisposable
     }
 
     /// <summary>
-    /// Gable roof over the rectangle [x0,x1]×[z0,z1] with its ridge running along X: two slopes, gable ends and
-    /// a ridge cap. <paramref name="eaveY"/> is the height at the outer edges, <paramref name="ridgeY"/> at the top.
+    /// Gable roof over the rectangle [x0,x1]×[z0,z1]: two slopes, gable ends and a ridge cap. The ridge runs along X,
+    /// or along Z when <paramref name="ridgeAlongZ"/> is set. <paramref name="eaveY"/> is the height at the outer edges,
+    /// <paramref name="ridgeY"/> at the top.
     /// </summary>
-    public void GableRoof(float x0, float x1, float z0, float z1, float eaveY, float ridgeY, Color roof, Color gable, Color ridge)
+    public void GableRoof(float x0, float x1, float z0, float z1, float eaveY, float ridgeY, Color roof, Color gable, Color ridge, bool ridgeAlongZ = false)
     {
-        float zc = (z0 + z1) / 2f;
-        Vector3 nw = new(x0, eaveY, z0), ne = new(x1, eaveY, z0), sw = new(x0, eaveY, z1), se = new(x1, eaveY, z1);
-        Vector3 rw = new(x0, ridgeY, zc), re = new(x1, ridgeY, zc);
-        var northN = Vector3.Normalize(new Vector3(0, zc - z0, -(ridgeY - eaveY)));
-        var southN = Vector3.Normalize(new Vector3(0, z1 - zc, ridgeY - eaveY));
+        // Built with the ridge along "a"; for a ridge along Z, a and b are swapped back to X and Z at the end.
+        Vector3 M(float a, float y, float b) => ridgeAlongZ ? new Vector3(b, y, a) : new Vector3(a, y, b);
+        Vector3 N(Vector3 v) => ridgeAlongZ ? new Vector3(v.Z, v.Y, v.X) : v;
+        float a0 = ridgeAlongZ ? z0 : x0, a1 = ridgeAlongZ ? z1 : x1;
+        float b0 = ridgeAlongZ ? x0 : z0, b1 = ridgeAlongZ ? x1 : z1;
+
+        float bc = (b0 + b1) / 2f;
+        Vector3 nw = M(a0, eaveY, b0), ne = M(a1, eaveY, b0), sw = M(a0, eaveY, b1), se = M(a1, eaveY, b1);
+        Vector3 rw = M(a0, ridgeY, bc), re = M(a1, ridgeY, bc);
+        var northN = N(Vector3.Normalize(new Vector3(0, bc - b0, -(ridgeY - eaveY))));
+        var southN = N(Vector3.Normalize(new Vector3(0, b1 - bc, ridgeY - eaveY)));
+        var endA = N(-Vector3.UnitX);
+        var endB = N(Vector3.UnitX);
         Quad(nw, ne, re, rw, northN, roof);
         Quad(sw, se, re, rw, southN, roof);
-        Tri(nw, sw, rw, -Vector3.UnitX, gable);
-        Tri(ne, se, re, Vector3.UnitX, gable);
+        Tri(nw, sw, rw, endA, gable);
+        Tri(ne, se, re, endB, gable);
         // Underside, so the overhang has thickness when seen from low down.
         Quad(nw, ne, se, sw, -Vector3.UnitY, new Color(roof.ToVector3() * 0.6f));
 
         // Outline: the same prism grown a little in every direction.
         float w = OutlineWidth * 1.5f;
-        Vector3 onw = new(x0 - w, eaveY - w, z0 - w), one = new(x1 + w, eaveY - w, z0 - w);
-        Vector3 osw = new(x0 - w, eaveY - w, z1 + w), ose = new(x1 + w, eaveY - w, z1 + w);
-        Vector3 orw = new(x0 - w, ridgeY + w, zc), ore = new(x1 + w, ridgeY + w, zc);
+        Vector3 onw = M(a0 - w, eaveY - w, b0 - w), one = M(a1 + w, eaveY - w, b0 - w);
+        Vector3 osw = M(a0 - w, eaveY - w, b1 + w), ose = M(a1 + w, eaveY - w, b1 + w);
+        Vector3 orw = M(a0 - w, ridgeY + w, bc), ore = M(a1 + w, ridgeY + w, bc);
         Add(_outline, onw, one, ore, northN, OutlineColor); Add(_outline, onw, ore, orw, northN, OutlineColor);
         Add(_outline, osw, ose, ore, southN, OutlineColor); Add(_outline, osw, ore, orw, southN, OutlineColor);
-        Add(_outline, onw, osw, orw, -Vector3.UnitX, OutlineColor);
-        Add(_outline, one, ose, ore, Vector3.UnitX, OutlineColor);
+        Add(_outline, onw, osw, orw, endA, OutlineColor);
+        Add(_outline, one, ose, ore, endB, OutlineColor);
         Add(_outline, onw, one, ose, -Vector3.UnitY, OutlineColor); Add(_outline, onw, ose, osw, -Vector3.UnitY, OutlineColor);
 
         // Ridge cap.
-        Box(new Vector3(x0 - 0.02f, ridgeY - 0.04f, zc - 0.05f), new Vector3(x1 + 0.02f, ridgeY + 0.03f, zc + 0.05f), ridge, outline: false);
+        var c0 = M(a0 - 0.02f, ridgeY - 0.04f, bc - 0.05f);
+        var c1 = M(a1 + 0.02f, ridgeY + 0.03f, bc + 0.05f);
+        Box(Vector3.Min(c0, c1), Vector3.Max(c0, c1), ridge, outline: false);
     }
+
+    /// <summary>True if nothing has been added (and nothing uploaded).</summary>
+    public bool IsEmpty => _main.Count == 0 && _mainTris == 0;
 
     // ---- GPU -----------------------------------------------------------------------------------
 

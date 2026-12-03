@@ -139,7 +139,11 @@ Threats share one alert model so each new enemy is mostly data: **Unaware → Su
 
 ## Level generation
 
-Neighborhoods are assembled from hand-designed chunks placed on a street grid, then decorated by seeded randomness. Every map feels hand-made, generation stays simple, and each new chunk multiplies variety.
+Neighborhoods are generated from a seed on a street grid: lots along the streets, a generated house on each lot, then yards decorated by seeded randomness. Houses are planned room by room (see **Houses** below), so variety comes from rules rather than hand-made pieces. Hand-designed chunks remain an option for special lots (a corner shop, a park). Details, determinism rules and config: `docs/LEVEL_GENERATION.md`.
+
+**Houses.** Single floor (gameplay stays on one 2D grid for pathfinding and detection). Every house has a living room, kitchen, bathroom and at least one bedroom; some add a garage with a driveway, a storage room or extra bedrooms as wings, which gives L, T and U shaped footprints. Walls stand on tile edges; rooms connect through doorways. Each house has a front and a back door, and one of them may be locked (more often later in a chapter). Outer walls come in different materials: wooden planks, brick, concrete and stucco. Interiors are part of the same world, not separate scenes: the raccoon walks in through an unlocked door and the roof and upper walls fade so the rooms show, so a chase can carry on through the door.
+
+**Streaming.** Only the scenery near the raccoon is built and drawn: the level is split into 16×16-tile sectors that load within about 34 tiles and unload beyond 46. NPCs far from the raccoon will sleep the same way.
 
 **Generation steps (seeded, deterministic):**
 

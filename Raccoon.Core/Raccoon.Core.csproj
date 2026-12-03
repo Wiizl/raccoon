@@ -12,6 +12,9 @@
     </PackageReference>
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Raccoon.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <!-- Chunk layouts (and later balance data) ship inside the assembly, so desktop and Android load them the same way. -->
     <EmbeddedResource Include="Data\**\*.json" />
   </ItemGroup>
