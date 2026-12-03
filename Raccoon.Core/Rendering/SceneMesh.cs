@@ -19,6 +19,12 @@ public sealed class SceneMesh : IDisposable
     private int _mainTris, _outlineTris;
     private static readonly RasterizerState CullFrontFaces = new() { CullMode = CullMode.CullClockwiseFace };
 
+    /// <summary>
+    /// Multiplies the shaded color of everything added while it is set (not unlit glow such as lit windows, nor outlines).
+    /// Scenery sets it to <see cref="NightLighting.Indoors"/> while building rooms, so they sit in the dark.
+    /// </summary>
+    public Vector3 Tint = Vector3.One;
+
     public int TriangleCount => (_main.Count + _outline.Count) / 3 + _mainTris + _outlineTris;
 
     // ---- Building ------------------------------------------------------------------------------
@@ -182,7 +188,9 @@ public sealed class SceneMesh : IDisposable
 
     // ---- Helpers -------------------------------------------------------------------------------
 
-    private static Color Shade(Color c, Vector3 n) => ToonBatch.Shade(c.ToVector3(), n, Vector3.Up, 0f);
+    /// <summary>The toon ramp under moonlight, darkened to the night's <see cref="NightLighting.Exposure"/> and the current <see cref="Tint"/>.</summary>
+    private Color Shade(Color c, Vector3 n) =>
+        new(ToonBatch.Shade(c.ToVector3(), n, Vector3.Up, 0f).ToVector3() * Tint * NightLighting.Exposure);
 
     private static void Add(List<VertexPositionColor> list, Vector3 a, Vector3 b, Vector3 c, Vector3 normal, Color color) =>
         AddColored(list, a, b, c, normal, color, color, color);
@@ -200,7 +208,7 @@ public sealed class SceneMesh : IDisposable
         list.Add(new VertexPositionColor(c, cc));
     }
 
-    private static void AddBoxFaces(List<VertexPositionColor> list, Vector3 min, Vector3 max, Color color, bool lit, bool skipBottom)
+    private void AddBoxFaces(List<VertexPositionColor> list, Vector3 min, Vector3 max, Color color, bool lit, bool skipBottom)
     {
         Vector3[] c =
         {

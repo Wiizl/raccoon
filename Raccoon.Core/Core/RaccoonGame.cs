@@ -53,6 +53,9 @@ public class RaccoonGame : Game
     private Backdrop? _backdrop;
     private CharacterRenderer? _characters;
     private Doors? _doors;
+    private LightPools? _lights;
+    /// <summary>0 outdoors, 1 inside a house, eased so stepping through a door darkens the raccoon smoothly.</summary>
+    private float _indoors;
     private readonly Dictionary<int, float> _houseAlpha = new();
     private bool _levelKeyDown;
     private RaccoonController _raccoon = null!;
@@ -118,6 +121,7 @@ public class RaccoonGame : Game
         _sky = new NightSky(GraphicsDevice, _circle);
 
         _characters = new CharacterRenderer(GraphicsDevice);
+        _lights = new LightPools(GraphicsDevice);
         _raccoonModel = new RaccoonModel(GraphicsDevice, _characters);
         LoadLevel(StartLevel);
 
@@ -174,6 +178,15 @@ public class RaccoonGame : Game
         _doors?.Dispose();
         _doors = new Doors(_chunk);
         _doors.Upload(GraphicsDevice);
+        _lights!.Lights.Clear();
+        foreach (var lamp in _chunk.StreetLamps)
+            _lights.Lights.Add(new PointLight
+            {
+                Position = new Vector3(lamp.Head.X, StreetLamp.PostHeight - 0.16f, lamp.Head.Y),
+                Ground = lamp.Head,
+                Radius = StreetLamp.Reach,
+            });
+        Console.WriteLine($"Raccoon: {_lights.Lights.Count} street lamps");
         var spawn = _chunk.FindObject("spawn") ?? new Vector2(_chunk.Width / 2f, _chunk.Height / 2f);
         if (SpawnInHouse is int id && _chunk.GetHouse(id) is { } house)
             spawn = new Vector2(house.FrontDoor.X + 0.5f, house.FrontDoor.Y + 0.5f);
@@ -221,6 +234,8 @@ public class RaccoonGame : Game
         _raccoon.Update(dt, move, _controls.Sneaking, _controls.Sprinting);
         _doors?.Update(_raccoon.Position, move, dt);
         _raccoonModel.Update(dt, _raccoon);
+        bool inside = _chunk.HouseAt((int)MathF.Floor(_raccoon.Position.X), (int)MathF.Floor(_raccoon.Position.Y)) != 0;
+        _indoors += ((inside ? 1f : 0f) - _indoors) * (1f - MathF.Exp(-6f * dt));
 
         float moving = Math.Clamp(_raccoon.Velocity.Length() / RaccoonController.RunSpeed, 0f, 1f);
         _camera.Update(_raccoon.Position, _raccoon.GroundY, _raccoon.Yaw, moving, _controls.LookDelta, dt);
@@ -263,12 +278,19 @@ public class RaccoonGame : Game
         _backdrop?.Draw(device, _effect);
         foreach (var sector in _streamer.Visible) sector.Static.Draw(device, _effect);
         _doors?.Draw(device, _effect, _raccoon.Position, HouseAlpha);
-        _raccoonModel.Draw(device, _effect, _raccoon, _camera.Eye);
+        var eye = Matrix.Invert(_effect.View).Translation;
+        _lights?.Prepare(_effect.View, _effect.Projection, eye, _effect.FogEnabled ? _effect.FogStart : 1e3f, _effect.FogEnabled ? _effect.FogEnd : 2e3f);
+        _lights?.DrawPools(device);
+        // Moonlit outdoors, darker indoors; plus the warm light of any lamp the raccoon stands under.
+        var brightness = Vector3.Lerp(Vector3.One, NightLighting.Indoors, _indoors) * NightLighting.Exposure;
+        var glow = (_lights?.LightAt(_raccoon.Position) ?? Vector3.Zero) * 0.5f * (1f - _indoors);
+        _raccoonModel.Draw(device, _effect, _raccoon, _camera.Eye, brightness, glow);
         DrawShadow(device);
         DrawNoise(device);
 
         // House tops and tree crowns last, see-through while the raccoon is behind them.
         if (!Overview || OverviewRoofs) DrawFadeGroups(device);
+        _lights?.DrawGlows(device);
 
         if (!Overview)
         {
@@ -326,7 +348,7 @@ public class RaccoonGame : Game
     {
         const float m = Backdrop.Reach + 12f;
         float y = -Scenery.RoadDepth - 0.04f;
-        var c = new Color(30, 52, 50);
+        var c = new Color(new Color(30, 52, 50).ToVector3() * NightLighting.Exposure);
         float w = _chunk.Width, h = _chunk.Height;
         _skirt[0] = new(new Vector3(-m, y, -m), c);
         _skirt[1] = new(new Vector3(w + m, y, -m), c);
@@ -391,7 +413,7 @@ public class RaccoonGame : Game
     private void DrawShadow(GraphicsDevice device)
     {
         var center = new Vector3(_raccoon.Position.X, _raccoon.GroundY + 0.01f, _raccoon.Position.Y);
-        var inner = new Color(0, 0, 0, 0.35f); // premultiplied black
+        var inner = new Color(0, 0, 0, 0.62f); // premultiplied black
         var outer = new Color(0, 0, 0, 0);
         for (int i = 0; i < ShadowSegments; i++)
         {
@@ -588,6 +610,7 @@ public class RaccoonGame : Game
         _padlock?.Dispose();
         _raccoonModel?.Dispose();
         _characters?.Dispose();
+        _lights?.Dispose();
         _sky?.Dispose();
         base.UnloadContent();
     }

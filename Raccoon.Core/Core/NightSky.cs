@@ -10,8 +10,8 @@ namespace Raccoon.Core;
 /// </summary>
 public sealed class NightSky : IDisposable
 {
-    public static readonly Color Zenith = new(10, 16, 46);
-    public static readonly Color Horizon = new(34, 48, 92);
+    public static readonly Color Zenith = new(7, 11, 34);
+    public static readonly Color Horizon = new(24, 34, 70);
 
     private const int StarCount = 260;
     private const float StarDistance = 90f;

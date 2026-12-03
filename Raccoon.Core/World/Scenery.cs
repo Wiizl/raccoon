@@ -37,7 +37,9 @@ public sealed class Scenery : IDisposable
     private static readonly Color Hedge = new(40, 84, 68), HedgeTop = new(54, 104, 82);
     private static readonly Color Trim = new(186, 174, 196);
     private static readonly Color GarageDoorColor = new(150, 150, 168), GarageGroove = new(118, 118, 138);
-    private static readonly Color InteriorWall = new(170, 156, 168);
+    private static readonly Color InteriorWallLit = new(170, 156, 168);
+    /// <summary>Room side of the walls, already darkened for being indoors (see <see cref="NightLighting.Indoors"/>).</summary>
+    private static readonly Color InteriorWall = new(InteriorWallLit.ToVector3() * NightLighting.Indoors);
     private static readonly Color WindowLit = new(255, 208, 120), WindowDark = new(52, 58, 92), PorchLight = new(255, 232, 160);
     private static readonly (Color Roof, Color Ridge)[] Roofs =
     {
@@ -100,6 +102,9 @@ public sealed class Scenery : IDisposable
             }
         }
         BuildHedges();
+        foreach (var lamp in chunk.StreetLamps)
+            if (area.Contains(lamp.TileX, lamp.TileZ))
+                BuildStreetLamp(lamp);
         foreach (var house in chunk.Houses)
         {
             var c = house.Bounds.Center;
@@ -183,7 +188,9 @@ public sealed class Scenery : IDisposable
                 if (tz % 2 == 0) m.Ground(x0, z0, x1, z0 + 0.03f, 0.004f, Seam);
                 break;
             case Ground.Floor:
+                m.Tint = NightLighting.Indoors;
                 BuildFloor(tx, tz);
+                m.Tint = Vector3.One;
                 break;
             case Ground.Driveway:
                 m.Ground(x0, z0, x1, z1, 0f, (Hash(tx, tz, 8) & 1) == 0 ? DrivewayA : DrivewayB);
@@ -482,9 +489,11 @@ public sealed class Scenery : IDisposable
             top.GableRoof(x0, x1, z0, z1, eaves - 0.05f, eaves + rise, roof, wallColor, ridge, ridgeAlongZ: w.Depth > w.Width);
         }
 
+        Static.Tint = NightLighting.Indoors;
         foreach (var f in _chunk.Furniture)
             if (f.HouseId == house.Id)
                 BuildFurniture(f);
+        Static.Tint = Vector3.One;
 
         // One box per wing (walls plus roof overhang), not the bounding box: the notch of an L-shaped house is outside.
         var regions = house.Wings.Select(w => new Box2(w.X0 - RoofOverhang, w.Z0 - RoofOverhang, w.X1 + 1 + RoofOverhang, w.Z1 + 1 + RoofOverhang)).ToList();
@@ -576,6 +585,28 @@ public sealed class Scenery : IDisposable
                     FaceQuad(y < WallSplit ? Static : top, f, -t, 1f + t, y - 0.012f, y + 0.012f, 0.034f, GarageGroove);
                 break;
         }
+    }
+
+    // ---- Street lamps ---------------------------------------------------------------------------
+
+    private static readonly Color LampPost = new(70, 74, 92), LampBulb = new(255, 226, 170);
+
+    /// <summary>A slim post at the curb, an arm out over the road and a glowing lamp head (its light: <see cref="LightPools"/>).</summary>
+    private void BuildStreetLamp(StreetLamp lamp)
+    {
+        var m = Static;
+        const float h = StreetLamp.PostHeight, r = StreetLamp.PostHalf;
+        var p = lamp.Post;
+        m.Box(new Vector3(p.X - r * 1.6f, 0f, p.Y - r * 1.6f), new Vector3(p.X + r * 1.6f, 0.12f, p.Y + r * 1.6f), LampPost);
+        m.Box(new Vector3(p.X - r, 0f, p.Y - r), new Vector3(p.X + r, h, p.Y + r), LampPost);
+        // Arm from the top of the post to above the head.
+        var head = lamp.Head;
+        var lo = Vector2.Min(p, head) - new Vector2(0.03f);
+        var hi = Vector2.Max(p, head) + new Vector2(0.03f);
+        m.Box(new Vector3(lo.X, h - 0.06f, lo.Y), new Vector3(hi.X, h, hi.Y), LampPost);
+        // Hood and the bulb under it.
+        m.Box(new Vector3(head.X - 0.13f, h - 0.1f, head.Y - 0.13f), new Vector3(head.X + 0.13f, h - 0.02f, head.Y + 0.13f), LampPost);
+        m.Box(new Vector3(head.X - 0.09f, h - 0.16f, head.Y - 0.09f), new Vector3(head.X + 0.09f, h - 0.1f, head.Y + 0.09f), LampBulb, outline: false, lit: false);
     }
 
     // ---- Furniture -------------------------------------------------------------------------------

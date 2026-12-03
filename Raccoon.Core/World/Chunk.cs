@@ -126,6 +126,13 @@ public sealed class Chunk
     private readonly List<Furniture> _furniture = new();
     private readonly List<Box2[]> _furnitureBoxes = new(); // footprint of each piece (FurnitureShape)
     private readonly Dictionary<int, int> _furnitureAt = new(); // tile index → piece index
+    private Lazy<StreetLampLayout>? _lamps;
+
+    /// <summary>
+    /// Street lamps along the sidewalks, placed from the finished street layout (not part of the seeded generation, so they
+    /// don't change the level fingerprint). Worked out on first use, once the generator is done.
+    /// </summary>
+    public IReadOnlyList<StreetLamp> StreetLamps => (_lamps ??= new(() => new StreetLampLayout(this))).Value.Lamps;
 
     public Chunk(string name, int width, int height)
     {
@@ -259,6 +266,8 @@ public sealed class Chunk
             into.Add(new Box2(x, z, x + 1, z + 1));
             return;
         }
+        if (GroundAt(x, z) == Ground.Sidewalk && (_lamps ??= new(() => new StreetLampLayout(this))).Value.PostAt(x, z) is { } post)
+            into.Add(post);
         switch (WallAt(x, z))
         {
             case Wall.Hedge:

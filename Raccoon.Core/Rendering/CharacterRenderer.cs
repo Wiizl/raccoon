@@ -57,9 +57,17 @@ public sealed class CharacterRenderer : IDisposable
     /// Draws <paramref name="mesh"/> posed by <paramref name="bones"/> (world matrices). The outline pass uses
     /// <paramref name="outlineBones"/>: the same parts grown a little, or collapsed to hide a part's outline.
     /// <paramref name="scene"/> supplies view, projection and fog so the character matches the world.
+    /// <paramref name="brightness"/> scales the moonlight (the night's exposure, darker indoors); <paramref name="glow"/> is
+    /// extra light from nearby lamps (see <see cref="LightPools.LightAt"/>).
     /// </summary>
-    public void Draw(GraphicsDevice device, CharacterMesh mesh, Matrix[] bones, Matrix[] outlineBones, Color outlineColor, BasicEffect scene, Vector3 eye)
+    public void Draw(GraphicsDevice device, CharacterMesh mesh, Matrix[] bones, Matrix[] outlineBones, Color outlineColor, BasicEffect scene, Vector3 eye,
+        Vector3 brightness, Vector3 glow)
     {
+        _surface.AmbientLightColor = ShadowTint * brightness;
+        _surface.DirectionalLight0.DiffuseColor = (Vector3.One - ShadowTint) * 1.6f * brightness;
+        _surface.DirectionalLight1.DiffuseColor = new Vector3(0.08f) * brightness;
+        _surface.DirectionalLight2.DiffuseColor = RimColor * 0.22f * brightness;
+        _surface.EmissiveColor = glow;
         foreach (var e in new[] { _outline, _surface })
         {
             e.View = scene.View;
