@@ -13,6 +13,10 @@
     <ApplicationDisplayVersion>0.1</ApplicationDisplayVersion>
   </PropertyGroup>
   <ItemGroup>
+    <!-- The same splash art the game draws, as the launch window background (Resources/values*/Styles.xml). nodpi: never rescaled. -->
+    <AndroidResource Include="..\Raccoon.Core\Content\splash.jpg" Link="Resources\drawable-nodpi\splash.jpg" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\Raccoon.Core\Raccoon.Core.csproj" />
   </ItemGroup>
   <ItemGroup>

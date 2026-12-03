@@ -11,11 +11,21 @@
       <PrivateAssets>All</PrivateAssets>
     </PackageReference>
   </ItemGroup>
+  <PropertyGroup>
+    <!-- The player-facing version lives in one place, ApplicationDisplayVersion in the Android project (what the Play Store
+         build carries). Copied in here so the splash shows it on every platform (SplashScreen.Version). -->
+    <RaccoonDisplayVersion>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)..\Raccoon.Android\Raccoon.Android.csproj')), '&lt;ApplicationDisplayVersion&gt;\s*([^&lt;]*?)\s*&lt;/ApplicationDisplayVersion&gt;').Groups[1].Value)</RaccoonDisplayVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="DisplayVersion" Value="$(RaccoonDisplayVersion)" />
+  </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Raccoon.Tests" />
   </ItemGroup>
   <ItemGroup>
     <!-- Chunk layouts (and later balance data) ship inside the assembly, so desktop and Android load them the same way. -->
     <EmbeddedResource Include="Data\**\*.json" />
+    <!-- Title art shown at start (SplashScreen), read with Texture2D.FromStream, so it needs no content pipeline either. -->
+    <EmbeddedResource Include="Content\splash.jpg" LogicalName="Raccoon.Content.splash.jpg" />
   </ItemGroup>
 </Project>

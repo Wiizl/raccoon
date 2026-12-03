@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- Android 12+ system launch screen, shown for a moment before the splash art. -->
+  <color name="splash_black">#000000</color>
+
+  <!--
+    Launch theme: the window shows the splash art (stretched to the screen) from the first moment, so the game's own
+    splash (SplashScreen.cs) takes over without a visible switch.
+  -->
+  <style name="RaccoonTheme" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
+    <item name="android:windowBackground">@drawable/splash</item>
+    <item name="android:windowNoTitle">true</item>
+    <item name="android:windowFullscreen">true</item>
+  </style>
+</resources>

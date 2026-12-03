@@ -36,6 +36,8 @@ public class RaccoonGame : Game
     public bool OverviewRoofs { get; init; } = true;
     /// <summary>Start inside house N, just behind its front door (desktop testing).</summary>
     public int? SpawnInHouse { get; init; }
+    /// <summary>Show the title art (<see cref="SplashScreen"/>) at start. The desktop test flags turn it off.</summary>
+    public bool ShowSplash { get; init; } = true;
 
     private static readonly Color Night = NightSky.Horizon;
 
@@ -44,6 +46,7 @@ public class RaccoonGame : Game
     private SpriteBatch _spriteBatch = null!;
     private Texture2D _circle = null!, _arrow = null!, _padlock = null!;
     private NightSky _sky = null!;
+    private SplashScreen? _splash;
 
     private readonly TouchControls _controls = new();
     private readonly ThirdPersonCamera _camera = new();
@@ -98,7 +101,35 @@ public class RaccoonGame : Game
     {
         // Let the mouse act as a finger on desktop (needs the window, so not in the constructor).
         Microsoft.Xna.Framework.Input.Touch.TouchPanel.EnableMouseTouchPoint = true;
+        // The title art is portrait: the splash runs upright (Android starts the activity in portrait; desktop gets a
+        // tall window), and the game turns to landscape once it is gone (EndSplash).
+        if (ShowSplash) SetPortrait(true);
         base.Initialize();
+    }
+
+    /// <summary>Raised once the splash has faded out and the game has switched to landscape. Android turns the activity then.</summary>
+    public event Action? SplashFinished;
+
+    private void SetPortrait(bool portrait)
+    {
+        _graphics.SupportedOrientations = portrait
+            ? DisplayOrientation.Portrait
+            : DisplayOrientation.LandscapeLeft | DisplayOrientation.LandscapeRight;
+        if (!OperatingSystem.IsAndroid() && !OperatingSystem.IsIOS())
+        {
+            _graphics.PreferredBackBufferWidth = portrait ? 324 : 1280; // portrait: the shape of the splash art
+            _graphics.PreferredBackBufferHeight = 720;
+        }
+        _graphics.ApplyChanges();
+    }
+
+    private void EndSplash()
+    {
+        _splash!.Dispose();
+        _splash = null;
+        SetPortrait(false);
+        _camera.UpdateMatrices(GraphicsDevice.Viewport.AspectRatio);
+        SplashFinished?.Invoke();
     }
 
     protected override void LoadContent()
@@ -119,6 +150,7 @@ public class RaccoonGame : Game
         _arrow = MakeArrowTexture(GraphicsDevice, 64);
         _padlock = MakePadlockTexture(GraphicsDevice, 64);
         _sky = new NightSky(GraphicsDevice, _circle);
+        if (ShowSplash) _splash = new SplashScreen(GraphicsDevice);
 
         _characters = new CharacterRenderer(GraphicsDevice);
         _lights = new LightPools(GraphicsDevice);
@@ -248,6 +280,15 @@ public class RaccoonGame : Game
         float dt = MathF.Min((float)gameTime.ElapsedGameTime.TotalSeconds, 1f / 30f);
         if (CapturePath != null) dt = 1f / 60f; // deterministic captures regardless of machine speed
 
+        // The title art holds the game still until it has faded out.
+        if (_splash != null)
+        {
+            _splash.Update(dt);
+            if (_splash.Done) EndSplash();
+            base.Update(gameTime);
+            return;
+        }
+
         var vp = GraphicsDevice.Viewport;
         _controls.Update(dt, vp.Width, vp.Height);
         // Up on the pad means "away from the camera".
@@ -276,6 +317,14 @@ public class RaccoonGame : Game
     {
         var device = GraphicsDevice;
         device.Clear(ClearOptions.Target | ClearOptions.DepthBuffer, Night, 1f, 0);
+        if (_splash != null)
+        {
+            // Portrait while the splash is up: only the art, fading to the night color.
+            _splash.Draw(_spriteBatch, device);
+            CaptureIfDue(device);
+            base.Draw(gameTime);
+            return;
+        }
         _camera.UpdateMatrices(device.Viewport.AspectRatio);
         _effect.View = PreviewAngle is float angle ? PreviewView(angle) : _camera.View;
         _effect.Projection = _camera.Projection;
@@ -320,6 +369,12 @@ public class RaccoonGame : Game
             DrawControls();
         }
 
+        CaptureIfDue(device);
+        base.Draw(gameTime);
+    }
+
+    private void CaptureIfDue(GraphicsDevice device)
+    {
         if (CapturePath != null && ++_frame == CaptureFrame)
         {
             var metrics = device.Metrics;
@@ -328,8 +383,6 @@ public class RaccoonGame : Game
             SaveScreenshot(CapturePath);
             Exit();
         }
-
-        base.Draw(gameTime);
     }
 
     private readonly List<(float Distance, Scenery.FadeGroup Group)> _seeThrough = new();
@@ -634,6 +687,7 @@ public class RaccoonGame : Game
         _characters?.Dispose();
         _lights?.Dispose();
         _sky?.Dispose();
+        _splash?.Dispose();
         base.UnloadContent();
     }
 }

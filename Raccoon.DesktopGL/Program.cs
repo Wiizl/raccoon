@@ -7,6 +7,7 @@
 //   --level <n>           start on level n (default 1); [ and ] switch levels while playing
 //   --house <n>           start inside house n, behind its front door
 //   --overview            camera high above the whole level; --plan does the same with roofs hidden (floor plans)
+//   --splash              show the title art at start (on by default with no arguments; the flags above skip it)
 string? capture = null;
 int frame = 260;
 bool demo = false;
@@ -15,6 +16,7 @@ string? pose = null;
 int level = 1;
 int? house = null;
 bool overview = false, roofs = true;
+bool splash = args.Length == 0;
 for (int i = 0; i < args.Length; i++)
 {
     if (args[i] == "--capture" && i + 1 < args.Length) capture = args[++i];
@@ -26,7 +28,8 @@ for (int i = 0; i < args.Length; i++)
     else if (args[i] == "--house" && i + 1 < args.Length) house = int.Parse(args[++i]);
     else if (args[i] == "--overview") overview = true;
     else if (args[i] == "--plan") { overview = true; roofs = false; }
+    else if (args[i] == "--splash") splash = true;
 }
 
-using var game = new Raccoon.RaccoonGame { CapturePath = capture, CaptureFrame = frame, DemoMode = demo, PreviewAngle = preview, PreviewPose = pose, StartLevel = level, Overview = overview, OverviewRoofs = roofs, SpawnInHouse = house };
+using var game = new Raccoon.RaccoonGame { CapturePath = capture, CaptureFrame = frame, DemoMode = demo, PreviewAngle = preview, PreviewPose = pose, StartLevel = level, Overview = overview, OverviewRoofs = roofs, SpawnInHouse = house, ShowSplash = splash };
 game.Run();

@@ -10,9 +10,11 @@ namespace Raccoon.Android;
     Label = "@string/app_name",
     MainLauncher = true,
     Icon = "@drawable/icon",
+    Theme = "@style/RaccoonTheme",
     AlwaysRetainTaskState = true,
     LaunchMode = LaunchMode.SingleInstance,
-    ScreenOrientation = ScreenOrientation.SensorLandscape,
+    // Starts upright for the title art; the game turns the screen to landscape when the splash ends (OnCreate).
+    ScreenOrientation = ScreenOrientation.Portrait,
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.Keyboard | ConfigChanges.KeyboardHidden | ConfigChanges.ScreenSize
 )]
 public class MainActivity : AndroidGameActivity
@@ -25,6 +27,7 @@ public class MainActivity : AndroidGameActivity
         base.OnCreate(bundle);
 
         _game = new RaccoonGame();
+        _game.SplashFinished += () => RunOnUiThread(() => RequestedOrientation = ScreenOrientation.SensorLandscape);
         _view = (View)_game.Services.GetService(typeof(View))!;
 
         SetContentView(_view);
