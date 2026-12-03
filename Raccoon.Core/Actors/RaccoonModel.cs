@@ -77,11 +77,12 @@ public sealed class RaccoonModel : IDisposable
         if (_blink < -0.13f) _blink = 2.5f + (MathF.Sin(_time * 12.9898f) * 0.5f + 0.5f) * 2.5f;
     }
 
-    public void Draw(GraphicsDevice device, BasicEffect effect, RaccoonController raccoon, Vector3 eye)
+    /// <summary>Draws the raccoon. <paramref name="brightness"/> and <paramref name="glow"/>: see <see cref="CharacterRenderer.Draw"/>.</summary>
+    public void Draw(GraphicsDevice device, BasicEffect effect, RaccoonController raccoon, Vector3 eye, Vector3 brightness, Vector3 glow)
     {
         _root = Matrix.CreateRotationY(raccoon.Yaw) * Matrix.CreateTranslation(raccoon.Position.X, raccoon.GroundY, raccoon.Position.Y);
         Build(); // fills the bone matrices
-        _renderer.Draw(device, _mesh, _bones, _outlineBones, OutlineColor, effect, eye);
+        _renderer.Draw(device, _mesh, _bones, _outlineBones, OutlineColor, effect, eye, brightness, glow);
     }
 
     /// <summary>Poses every part. Each Part() call is one bone, always in the same order (hide a part, don't skip it).</summary>
