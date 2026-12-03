@@ -22,6 +22,16 @@ public sealed class ThirdPersonCamera
     public Vector3 Eye { get; private set; }
 
     private Vector3 _focus;
+    private float _boom = 1f;
+
+    /// <summary>Shortest the boom gets, as a share of <see cref="Distance"/>, when a building is right behind the raccoon.</summary>
+    private const float MinBoom = 0.35f;
+
+    /// <summary>
+    /// True where the camera must not be (ground X, Z): inside a house the raccoon is not in. When a building is behind
+    /// the raccoon, the camera moves in closer instead of going inside it, so you can't peek into a house from outside.
+    /// </summary>
+    public Func<Vector2, bool>? Blocks { get; set; }
 
     /// <summary>Ground-plane unit vector the camera looks along (X, Z).</summary>
     public Vector2 Forward => new(MathF.Sin(Yaw), MathF.Cos(Yaw));
@@ -35,6 +45,7 @@ public sealed class ThirdPersonCamera
     {
         Yaw = yaw;
         _focus = new Vector3(raccoon.X, groundY, raccoon.Y);
+        _boom = FreeBoom();
     }
 
     /// <param name="raccoonYaw">Which way the raccoon faces.</param>
@@ -51,12 +62,29 @@ public sealed class ThirdPersonCamera
 
         var target = new Vector3(raccoon.X, groundY, raccoon.Y);
         _focus = Vector3.Lerp(_focus, target, 1f - MathF.Exp(-12f * dt));
+
+        // Pull in at once when something is in the way (no frame inside a house), ease back out when it clears.
+        float free = FreeBoom();
+        _boom = free < _boom ? free : _boom + (free - _boom) * (1f - MathF.Exp(-2.5f * dt));
+    }
+
+    /// <summary>How much of the boom (0..1) is clear from the raccoon back toward the camera's full distance.</summary>
+    private float FreeBoom()
+    {
+        if (Blocks == null) return 1f;
+        var focus = new Vector2(_focus.X, _focus.Z);
+        const float step = 0.04f;
+        for (float s = step; s <= 1f + 1e-4f; s += step)
+            if (Blocks(focus - Forward * (Distance * s)))
+                return MathF.Max(MinBoom, s - step);
+        return 1f;
     }
 
     public void UpdateMatrices(float aspectRatio)
     {
         var fwd = new Vector3(Forward.X, 0f, Forward.Y);
-        Eye = _focus - fwd * Distance + Vector3.Up * Height;
+        // Closer in also means a bit lower, but not all the way: the view tilts down rather than dropping behind the raccoon.
+        Eye = _focus - fwd * (Distance * _boom) + Vector3.Up * (Height * (0.65f + 0.35f * _boom));
         var lookAt = _focus + fwd * LookAhead + Vector3.Up * LookHeight;
         View = Matrix.CreateLookAt(Eye, lookAt, Vector3.Up);
         Projection = Matrix.CreatePerspectiveFieldOfView(MathHelper.ToRadians(FieldOfView), aspectRatio, 0.1f, 120f);

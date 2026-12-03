@@ -149,6 +149,13 @@ public class RaccoonGame : Game
                 ? new Vector2(-door.Out.X, -door.Out.Y) : Vector2.Zero;
             _controls.Script = t => (t < 0.3f ? new Vector2(0.3f, 0f) : toDoor, true);
         }
+        else if (PreviewPose == "leave")
+        {
+            // Walk out of a front door toward the street: the camera ends up with the house right behind it.
+            var away = _doors!.All.Where(d => !d.Locked && d.Out.Y != 0).OrderBy(d => d.Center.X).FirstOrDefault() is { } door
+                ? new Vector2(door.Out.X, door.Out.Y) : Vector2.Zero;
+            _controls.Script = t => (t < 2.2f ? away : Vector2.Zero, false);
+        }
         else if (PreviewPose == "west")
         {
             // Turn to face the west end of the street (the road barriers and the backdrop past the map edge).
@@ -194,7 +201,22 @@ public class RaccoonGame : Game
         if (PreviewPose is "door" or "locked" && _doors.All.Where(d => d.Locked == (PreviewPose == "locked") && d.Out.Y != 0)
                 .OrderByDescending(d => _chunk.GetHouse(d.HouseId)!.LockedUp).ThenBy(d => d.Center.X).FirstOrDefault() is { } door)
             spawn = door.Center + new Vector2(door.Out.X, door.Out.Y) * 1.6f;
+        if (PreviewPose == "leave" && _doors.All.Where(d => !d.Locked && d.Out.Y != 0).OrderBy(d => d.Center.X).FirstOrDefault() is { } exit)
+            spawn = exit.Center - new Vector2(exit.Out.X, exit.Out.Y) * 0.5f;
         _raccoon = new RaccoonController(_chunk, spawn, _noise);
+        // The camera stays out of houses the raccoon isn't in (with a margin for the walls and roof overhang).
+        _camera.Blocks = p =>
+        {
+            var at = _raccoon.Position;
+            int own = _chunk.HouseAt((int)MathF.Floor(at.X), (int)MathF.Floor(at.Y));
+            const float m = 0.4f;
+            for (int i = 0; i < 4; i++)
+            {
+                int h = _chunk.HouseAt((int)MathF.Floor(p.X + ((i & 1) == 0 ? -m : m)), (int)MathF.Floor(p.Y + (i < 2 ? -m : m)));
+                if (h != 0 && h != own) return true;
+            }
+            return false;
+        };
         _camera.Snap(_raccoon.Position, _raccoon.GroundY, _raccoon.Yaw);
         // The first frame waits for the sectors around the raccoon (no pop-in at the start).
         timer.Restart();
