@@ -15,10 +15,12 @@ Implemented (suburbs only): level numbers, seeds and difficulty from `Data/progr
 the generator's own RNG with named forks (`World/Rng.cs`), the street-and-lots generator (`World/LevelGenerator.cs`), room-by-room
 house plans with wings, doors, locks, furniture and materials (`World/HousePlanner.cs`), sector streaming (`World/WorldStreamer.cs`),
 and tests (`Raccoon.Tests`): same level gives the same map, golden fingerprints for levels 1–60, every room reachable.
-The generator is at version 2 (houses about 12% bigger than version 1, so every level changed once). `lockedHouseChance` in
+The generator is at version 3 (version 2: houses about 12% bigger; version 3: cross streets split the street into blocks). `lockedHouseChance` in
 `chapters.json` makes some houses locked up (all outer doors locked, needs lockpicks): 0 at the start of a chapter, at most a quarter of the houses.
 
 Not yet: mission goals, other chapters and themes, `unlocks.json`, loot and guard sockets, hand-made special lots.
+Elevation (terraced lots with retaining walls and steps, height visual only so the 2D grid stays) is planned for after enemy AI,
+so it can be tuned against guards' sight lines.
 
 ## 2. Generation pipeline
 

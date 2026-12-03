@@ -3,7 +3,19 @@ using Microsoft.Xna.Framework;
 namespace Raccoon.World;
 
 /// <summary>What a tile's ground is made of. Purely visual (and sets the walking height).</summary>
-public enum Ground : byte { Grass, Path, Dirt, Deck, Sidewalk, Road, RoadLine, Floor, Driveway }
+public enum Ground : byte
+{
+    Grass, Path, Dirt, Deck, Sidewalk, Road,
+    /// <summary>Road with the dashed center line on the tile's north edge (east-west street).</summary>
+    RoadLine,
+    Floor, Driveway,
+    /// <summary>Road with the dashed center line on the tile's west edge (north-south cross street).</summary>
+    RoadLineNS,
+    /// <summary>Crosswalk on a north-south road (zebra stripes run north-south, along the traffic).</summary>
+    CrosswalkNS,
+    /// <summary>Crosswalk on an east-west road.</summary>
+    CrosswalkEW,
+}
 
 /// <summary>Solid things that fill (part of) a tile.</summary>
 public enum Wall : byte { None, Hedge, Fence, Tree, Furniture }
@@ -71,6 +83,11 @@ public sealed class House
     /// Every outer door is locked: the way in needs lockpicks (bought or found). Meant for the houses with better loot.
     /// </summary>
     public bool LockedUp { get; init; }
+    /// <summary>
+    /// The main wing (<c>Wings[0]</c>) has a second storey. Only for looks: no stairs, nothing up there, gameplay stays on
+    /// the ground floor grid. Garage and side wings stay single storey, which gives the street varied rooflines.
+    /// </summary>
+    public bool UpperFloor { get; init; }
     public TileRect Bounds => Wings.Aggregate((a, b) => a.Union(b));
 }
 
@@ -151,7 +168,10 @@ public sealed class Chunk
     public bool IsSolid(int x, int z) => WallAt(x, z) is Wall.Hedge or Wall.Fence or Wall.Furniture;
 
     /// <summary>Walking surface height at a tile (the road sits a little below the curb).</summary>
-    public float GroundHeight(int x, int z) => GroundAt(x, z) is Ground.Road or Ground.RoadLine ? -Scenery.RoadDepth : 0f;
+    public float GroundHeight(int x, int z) => IsRoad(GroundAt(x, z)) ? -Scenery.RoadDepth : 0f;
+
+    /// <summary>Any road surface (it sits <see cref="Scenery.RoadDepth"/> below the curb).</summary>
+    public static bool IsRoad(Ground g) => g is Ground.Road or Ground.RoadLine or Ground.RoadLineNS or Ground.CrosswalkNS or Ground.CrosswalkEW;
 
     /// <summary>Center of the first object of this type on the ground plane (X, Z).</summary>
     public Vector2? FindObject(string type)
@@ -202,6 +222,7 @@ public sealed class Chunk
             h = StableHash.Add(h, (long)house.Material);
             h = StableHash.Add(h, house.RoofColor);
             h = StableHash.Add(h, house.LockedUp ? 1 : 0);
+            h = StableHash.Add(h, house.UpperFloor ? 1 : 0);
             foreach (var w in house.Wings) h = StableHash.Add(StableHash.Add(StableHash.Add(StableHash.Add(h, w.X0), w.Z0), w.X1), w.Z1);
         }
         foreach (var f in _furniture)

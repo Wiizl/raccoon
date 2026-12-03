@@ -42,7 +42,7 @@ public sealed class Backdrop : IDisposable
         // Street rows: the rows of the map's west column that are sidewalk or road.
         var rows = new List<(int Z, Ground G)>();
         for (int z = 0; z < h; z++)
-            if (chunk.GroundAt(0, z) is Ground.Sidewalk or Ground.Road or Ground.RoadLine)
+            if (chunk.GroundAt(0, z) is Ground.Sidewalk || Chunk.IsRoad(chunk.GroundAt(0, z)))
                 rows.Add((z, chunk.GroundAt(0, z)));
         int streetTop = rows.Count > 0 ? rows[0].Z : h / 2, streetBottom = rows.Count > 0 ? rows[^1].Z + 1 : h / 2;
 
@@ -82,16 +82,53 @@ public sealed class Backdrop : IDisposable
             _meshes.Add(m);
         }
 
+        // Cross streets: the columns of the map's north row that are sidewalk or road. They run on past the map edge.
+        var columns = new List<(int X, Ground G)>();
+        for (int x = 0; x < w; x++)
+            if (chunk.GroundAt(x, 0) is Ground.Sidewalk || Chunk.IsRoad(chunk.GroundAt(x, 0)))
+                columns.Add((x, chunk.GroundAt(x, 0)));
+        var spans = new List<(int X0, int X1)>(); // [X0, X1) of each cross street
+        foreach (var (x, _) in columns)
+            if (spans.Count > 0 && spans[^1].X1 == x) spans[^1] = (spans[^1].X0, x + 1);
+            else spans.Add((x, x + 1));
+        bool OnStreet(float a, float b) => spans.Any(s => a < s.X1 + 1 && b > s.X0 - 1);
+
         // ---- North and south: the next street's back yards, back to back with ours ----
         foreach (bool south in new[] { false, true })
         {
             var m = new SceneMesh();
             float z0 = south ? h : -Reach, z1 = south ? h + Reach : 0;
-            m.Ground(-Reach, z0, w + Reach, z1, 0f, Lawn);
+            // Lawn between the cross streets (the road sits below it, so it must not run underneath).
+            float lx = -Reach;
+            foreach (var (s0, s1) in spans.Append((w + Reach, w + Reach)))
+            {
+                if (s0 > lx) m.Ground(lx, z0, s0, z1, 0f, Lawn);
+                lx = s1;
+            }
+            foreach (var (x, g) in columns)
+            {
+                if (g == Ground.Sidewalk) { m.Ground(x, z0, x + 1, z1, 0.002f, Sidewalk); continue; }
+                m.Ground(x, z0, x + 1, z1, -Scenery.RoadDepth, Road);
+                if (g == Ground.RoadLineNS)
+                    for (float z = z0; z < z1; z += 2f)
+                        m.Ground(x - 0.05f, z + 0.2f, x + 0.05f, z + 0.8f, -Scenery.RoadDepth + 0.004f, RoadLine);
+                if (chunk.GroundAt(x - 1, 0) == Ground.Sidewalk)
+                    m.Quad(new(x, 0, z1), new(x, 0, z0), new(x, -Scenery.RoadDepth, z0), new(x, -Scenery.RoadDepth, z1), Vector3.UnitX, Curb);
+                if (chunk.GroundAt(x + 1, 0) == Ground.Sidewalk)
+                    m.Quad(new(x + 1, 0, z0), new(x + 1, 0, z1), new(x + 1, -Scenery.RoadDepth, z1), new(x + 1, -Scenery.RoadDepth, z0), -Vector3.UnitX, Curb);
+            }
             float fenceZ = south ? h + 0.6f : -0.6f;
-            m.Box(new Vector3(-Reach, 0, fenceZ - 0.03f), new Vector3(w + Reach, 0.66f, fenceZ + 0.03f), Fence);
+            float fx = -Reach;
+            foreach (var (s0, s1) in spans.Append((w + Reach, w + Reach)))
+            {
+                if (s0 > fx) m.Box(new Vector3(fx, 0, fenceZ - 0.03f), new Vector3(s0, 0.66f, fenceZ + 0.03f), Fence);
+                fx = s1;
+            }
+            foreach (var (s0, s1) in spans)
+                BarrierAcross(m, south ? h + 0.4f : -0.6f, s0, s1);
             for (float x = -Reach + 2; x < w + Reach - 10; x += rng.Between(16, 20))
             {
+                if (OnStreet(x - 1, x + 15)) continue;
                 // Houses face away from us (their fronts are on the next street).
                 House(m, rng, x, south ? h + 9 : -17, facingSouth: south);
                 for (int i = rng.Between(1, 3); i > 0; i--)
@@ -108,12 +145,15 @@ public sealed class Backdrop : IDisposable
         var wall = Walls[rng.Range(0, Walls.Length)];
         var (roof, ridge) = Roofs[rng.Range(0, Roofs.Length)];
         float x1 = x + width, z1 = z + depth;
-        m.Box(new Vector3(x, 0, z), new Vector3(x1, WallHeight, z1), wall);
+        int storeys = rng.Chance(0.35f) ? 2 : 1;
+        float height = WallHeight + (storeys - 1) * 1.3f;
+        m.Box(new Vector3(x, 0, z), new Vector3(x1, height, z1), wall);
         // Windows on the long walls, some lit.
-        foreach (float wz in new[] { z - 0.02f, z1 - 0.02f })
-            for (float wx = x + 1.2f; wx < x1 - 1f; wx += 2f)
-                m.Box(new Vector3(wx, 0.72f, wz), new Vector3(wx + 0.6f, 1.22f, wz + 0.04f), rng.Chance(0.3f) ? WindowLit : WindowDark, outline: false, lit: false);
-        m.GableRoof(x - 0.2f, x1 + 0.2f, z - 0.2f, z1 + 0.2f, WallHeight - 0.05f, WallHeight + 0.34f + 0.11f * depth, roof, wall, ridge);
+        for (int s = 0; s < storeys; s++)
+            foreach (float wz in new[] { z - 0.02f, z1 - 0.02f })
+                for (float wx = x + 1.2f; wx < x1 - 1f; wx += 2f)
+                    m.Box(new Vector3(wx, 0.72f + s * 1.3f, wz), new Vector3(wx + 0.6f, 1.22f + s * 1.3f, wz + 0.04f), rng.Chance(0.3f) ? WindowLit : WindowDark, outline: false, lit: false);
+        m.GableRoof(x - 0.2f, x1 + 0.2f, z - 0.2f, z1 + 0.2f, height - 0.05f, height + 0.34f + 0.11f * depth, roof, wall, ridge);
         _ = facingSouth;
     }
 
@@ -139,6 +179,23 @@ public sealed class Backdrop : IDisposable
                 m.Box(new Vector3(x - 0.02f, 0.38f, s0), new Vector3(x + 0.1f, 0.56f, s1), i % 2 == 0 ? BarrierRed : BarrierWhite);
             }
             m.Box(new Vector3(x, 0.56f, z + 0.6f), new Vector3(x + 0.08f, 0.66f, z + 0.7f), Lamp, outline: false, lit: false);
+        }
+    }
+
+    /// <summary>The same barriers, across a north-south street (running along X) at <paramref name="z"/>.</summary>
+    private static void BarrierAcross(SceneMesh m, float z, int x0, int x1)
+    {
+        for (float x = x0 + 0.2f; x < x1 - 0.4f; x += 1.6f)
+        {
+            float b = MathF.Min(x + 1.3f, x1 - 0.1f);
+            m.Box(new Vector3(x + 0.1f, 0, z), new Vector3(x + 0.18f, 0.55f, z + 0.08f), BarrierLeg, outline: false);
+            m.Box(new Vector3(b - 0.18f, 0, z), new Vector3(b - 0.1f, 0.55f, z + 0.08f), BarrierLeg, outline: false);
+            for (int i = 0; i < 4; i++)
+            {
+                float s0 = x + (b - x) * i / 4f, s1 = x + (b - x) * (i + 1) / 4f;
+                m.Box(new Vector3(s0, 0.38f, z - 0.02f), new Vector3(s1, 0.56f, z + 0.1f), i % 2 == 0 ? BarrierRed : BarrierWhite);
+            }
+            m.Box(new Vector3(x + 0.6f, 0.56f, z), new Vector3(x + 0.7f, 0.66f, z + 0.08f), Lamp, outline: false, lit: false);
         }
     }
 

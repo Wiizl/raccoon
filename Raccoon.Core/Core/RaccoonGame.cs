@@ -157,6 +157,10 @@ public class RaccoonGame : Game
         Console.WriteLine($"Raccoon: {_level} -> {_chunk.Width}x{_chunk.Height} tiles, {_chunk.Houses.Count} houses, " +
                           $"fingerprint {_chunk.Fingerprint():X16}, generated in {timer.ElapsedMilliseconds} ms");
         Window.Title = $"Raccoon Raid - {_level}";
+        _sky.SetMoon(GraphicsDevice, new Rng(_level.Seed, StableHash.Of("moon")));
+        Console.WriteLine($"Raccoon: {_sky.MoonPhaseName} ({_sky.MoonPhase:0.00})");
+        Console.WriteLine("Raccoon: houses " + string.Join(", ", _chunk.Houses.Select(h =>
+            $"{h.Id}{(h.UpperFloor ? " two-storey" : "")}{(h.LockedUp ? " locked-up" : "")}")));
 
         _streamer?.Dispose();
         _streamer = new WorldStreamer(_chunk);
