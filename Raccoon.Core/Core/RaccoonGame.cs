@@ -6,6 +6,7 @@ using Raccoon.Core;
 using Raccoon.Core.Input;
 using Raccoon.Gameplay;
 using Raccoon.Meta;
+using Raccoon.Rendering;
 using Raccoon.World;
 
 namespace Raccoon;
@@ -50,6 +51,7 @@ public class RaccoonGame : Game
     private Chunk _chunk = null!;
     private WorldStreamer _streamer = null!;
     private Backdrop? _backdrop;
+    private CharacterRenderer? _characters;
     private Doors? _doors;
     private readonly Dictionary<int, float> _houseAlpha = new();
     private bool _levelKeyDown;
@@ -115,7 +117,8 @@ public class RaccoonGame : Game
         _padlock = MakePadlockTexture(GraphicsDevice, 64);
         _sky = new NightSky(GraphicsDevice, _circle);
 
-        _raccoonModel = new RaccoonModel(GraphicsDevice);
+        _characters = new CharacterRenderer(GraphicsDevice);
+        _raccoonModel = new RaccoonModel(GraphicsDevice, _characters);
         LoadLevel(StartLevel);
 
         if (DemoMode)
@@ -572,6 +575,7 @@ public class RaccoonGame : Game
         _doors?.Dispose();
         _padlock?.Dispose();
         _raccoonModel?.Dispose();
+        _characters?.Dispose();
         _sky?.Dispose();
         base.UnloadContent();
     }
