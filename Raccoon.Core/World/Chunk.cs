@@ -71,6 +71,11 @@ public sealed class House
     /// Every outer door is locked: the way in needs lockpicks (bought or found). Meant for the houses with better loot.
     /// </summary>
     public bool LockedUp { get; init; }
+    /// <summary>
+    /// The main wing (<c>Wings[0]</c>) has a second storey. Only for looks: no stairs, nothing up there, gameplay stays on
+    /// the ground floor grid. Garage and side wings stay single storey, which gives the street varied rooflines.
+    /// </summary>
+    public bool UpperFloor { get; init; }
     public TileRect Bounds => Wings.Aggregate((a, b) => a.Union(b));
 }
 
@@ -202,6 +207,7 @@ public sealed class Chunk
             h = StableHash.Add(h, (long)house.Material);
             h = StableHash.Add(h, house.RoofColor);
             h = StableHash.Add(h, house.LockedUp ? 1 : 0);
+            h = StableHash.Add(h, house.UpperFloor ? 1 : 0);
             foreach (var w in house.Wings) h = StableHash.Add(StableHash.Add(StableHash.Add(StableHash.Add(h, w.X0), w.Z0), w.X1), w.Z1);
         }
         foreach (var f in _furniture)

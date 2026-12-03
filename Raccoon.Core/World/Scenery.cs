@@ -20,7 +20,9 @@ public sealed class Scenery : IDisposable
     // Houses are about 12% larger than the first version, so the raccoon reads as a raccoon, not a person.
     internal const float WallHeight = 1.55f, WallSplit = 0.5f, WallThickness = 0.12f;
     internal const float DoorHeight = 1.04f, LintelY = 1.1f;
-    private const float RoofRise = 0.85f, RoofOverhang = 0.2f;
+    private const float RoofOverhang = 0.2f;
+    /// <summary>Height of a cosmetic upper storey (see <see cref="House.UpperFloor"/>).</summary>
+    private const float StoreyHeight = 1.3f;
     private const float FenceHeight = 0.66f, HedgeHeight = 0.62f;
 
     // Night palette: deep blues and purples with warm lights (docs/GAME_DESIGN.md, "Art direction").
@@ -448,13 +450,17 @@ public sealed class Scenery : IDisposable
             }
         }
 
-        // One gable roof per wing, ridge along its longer side.
+        if (house.UpperFloor) BuildUpperFloor(house, top, house.Wings[0], wallColor);
+
+        // One gable roof per wing, ridge along its longer side. A two-storey main wing has its roof one storey up.
         var (roof, ridge) = Roofs[house.RoofColor % Roofs.Length];
-        foreach (var w in house.Wings)
+        for (int i = 0; i < house.Wings.Count; i++)
         {
+            var w = house.Wings[i];
             float x0 = w.X0 - RoofOverhang, x1 = w.X1 + 1 + RoofOverhang, z0 = w.Z0 - RoofOverhang, z1 = w.Z1 + 1 + RoofOverhang;
             float rise = 0.34f + 0.11f * Math.Min(w.Width, w.Depth);
-            top.GableRoof(x0, x1, z0, z1, WallHeight - 0.05f, WallHeight + rise, roof, wallColor, ridge, ridgeAlongZ: w.Depth > w.Width);
+            float eaves = WallHeight + (house.UpperFloor && i == 0 ? StoreyHeight : 0f);
+            top.GableRoof(x0, x1, z0, z1, eaves - 0.05f, eaves + rise, roof, wallColor, ridge, ridgeAlongZ: w.Depth > w.Width);
         }
 
         foreach (var f in _chunk.Furniture)
@@ -464,6 +470,30 @@ public sealed class Scenery : IDisposable
         // One box per wing (walls plus roof overhang), not the bounding box: the notch of an L-shaped house is outside.
         var regions = house.Wings.Select(w => new Box2(w.X0 - RoofOverhang, w.Z0 - RoofOverhang, w.X1 + 1 + RoofOverhang, w.Z1 + 1 + RoofOverhang)).ToList();
         _fadeGroups.Add(new FadeGroup { Mesh = top, Regions = regions, FadedAlpha = 0.08f, HouseId = house.Id });
+    }
+
+    /// <summary>
+    /// The cosmetic second storey of a wing: outer walls with the house's finish, a trim band at the floor line and some
+    /// windows. It is hollow (nothing up there, no stairs) and part of the fading top, so it never hides the rooms below.
+    /// </summary>
+    private void BuildUpperFloor(House house, SceneMesh top, TileRect wing, Color wallColor)
+    {
+        const float t = WallThickness / 2f;
+        float y0 = WallHeight, y1 = WallHeight + StoreyHeight;
+        void Side(int x, int z, int dx, int dz)
+        {
+            var f = EdgeFrame.For(x, z, dx, dz);
+            Box(top, f, -t, 1f + t, 0f, t, y0, y1, wallColor);
+            Box(top, f, -t, 1f + t, -t, 0f, y0, y1, InteriorWall);
+            Finish(top, f, house.Material, -t, 1f + t, y0, y1, t, (x + z) & 1);
+            Box(top, f, -t, 1f + t, t, t + 0.035f, y0 - 0.04f, y0 + 0.05f, Trim, outline: false);
+            // Windows, except where a lower wing's roof leans against this wall.
+            uint hash = Hash(x * 4 + dx + 2, z * 4 + dz + 2, 31);
+            if (_chunk.HouseAt(x + dx, z + dz) != house.Id && hash % 5 < 3)
+                Window(top, f.P(0.5f, y0 + 0.62f, t), f.Out, lit: (hash >> 4) % 4 == 0);
+        }
+        for (int x = wing.X0; x <= wing.X1; x++) { Side(x, wing.Z0, 0, -1); Side(x, wing.Z1, 0, 1); }
+        for (int z = wing.Z0; z <= wing.Z1; z++) { Side(wing.X0, z, -1, 0); Side(wing.X1, z, 1, 0); }
     }
 
     /// <summary>

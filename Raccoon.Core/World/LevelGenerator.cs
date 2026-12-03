@@ -19,6 +19,8 @@ public static class LevelGenerator
     public const int FrontYard = 5;
     public const int MinLotWidth = 16, MaxLotWidth = 20;
     private const int Margin = 2; // grass strip at the west and east ends of the street
+    /// <summary>Share of houses with a (cosmetic) second storey on the main wing.</summary>
+    private const float UpperFloorChance = 0.35f;
 
     // Street rows between the two lot rows: sidewalk ×2, road ×4 (center line on the third), sidewalk ×2.
     private static readonly Ground[] StreetRows =
@@ -91,6 +93,11 @@ public static class LevelGenerator
         for (int i = 0; i < lots && lockedLeft > 0; i++)
             if (lockRoll.Chance(lockedHouse)) { lockedUp[i] = true; lockedLeft--; }
 
+        // Two-storey houses (cosmetic upper floor on the main wing), rolled on their own fork so layouts don't change.
+        var storeyRoll = rng.Fork("storeys");
+        var upperFloor = new bool[lots];
+        for (int i = 0; i < lots; i++) upperFloor[i] = storeyRoll.Chance(UpperFloorChance);
+
         int houseId = 0;
         int lotIndex = 0;
         foreach (var (widths, oz, mirror) in new[] { (north, 0, false), (south, southZ, true) })
@@ -99,7 +106,7 @@ public static class LevelGenerator
             foreach (int w in widths)
             {
                 var frame = new LotFrame(ox, oz, w, mirror);
-                BuildLot(chunk, frame, rng.Fork("lot", lotIndex), ++houseId, locked, lockedUp[lotIndex], materials);
+                BuildLot(chunk, frame, rng.Fork("lot", lotIndex), ++houseId, locked, lockedUp[lotIndex], upperFloor[lotIndex], materials);
                 ox += w;
                 lotIndex++;
             }
@@ -150,7 +157,7 @@ public static class LevelGenerator
         }
     }
 
-    private static void BuildLot(Chunk chunk, LotFrame f, Rng rng, int houseId, float locked, bool lockedUp, IReadOnlyList<Material> materials)
+    private static void BuildLot(Chunk chunk, LotFrame f, Rng rng, int houseId, float locked, bool lockedUp, bool upperFloor, IReadOnlyList<Material> materials)
     {
         int frontRow = LotDepth - 1 - FrontYard;
         HousePlanner.Plan? plan = null;
@@ -195,6 +202,7 @@ public static class LevelGenerator
             Wings = plan.Wings.Select(f.Rect).ToList(),
             FrontDoor = frontInside,
             LockedUp = lockedUp,
+            UpperFloor = upperFloor,
         });
 
         // ---- Yard ----

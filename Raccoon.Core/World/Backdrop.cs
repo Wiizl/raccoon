@@ -108,12 +108,15 @@ public sealed class Backdrop : IDisposable
         var wall = Walls[rng.Range(0, Walls.Length)];
         var (roof, ridge) = Roofs[rng.Range(0, Roofs.Length)];
         float x1 = x + width, z1 = z + depth;
-        m.Box(new Vector3(x, 0, z), new Vector3(x1, WallHeight, z1), wall);
+        int storeys = rng.Chance(0.35f) ? 2 : 1;
+        float height = WallHeight + (storeys - 1) * 1.3f;
+        m.Box(new Vector3(x, 0, z), new Vector3(x1, height, z1), wall);
         // Windows on the long walls, some lit.
-        foreach (float wz in new[] { z - 0.02f, z1 - 0.02f })
-            for (float wx = x + 1.2f; wx < x1 - 1f; wx += 2f)
-                m.Box(new Vector3(wx, 0.72f, wz), new Vector3(wx + 0.6f, 1.22f, wz + 0.04f), rng.Chance(0.3f) ? WindowLit : WindowDark, outline: false, lit: false);
-        m.GableRoof(x - 0.2f, x1 + 0.2f, z - 0.2f, z1 + 0.2f, WallHeight - 0.05f, WallHeight + 0.34f + 0.11f * depth, roof, wall, ridge);
+        for (int s = 0; s < storeys; s++)
+            foreach (float wz in new[] { z - 0.02f, z1 - 0.02f })
+                for (float wx = x + 1.2f; wx < x1 - 1f; wx += 2f)
+                    m.Box(new Vector3(wx, 0.72f + s * 1.3f, wz), new Vector3(wx + 0.6f, 1.22f + s * 1.3f, wz + 0.04f), rng.Chance(0.3f) ? WindowLit : WindowDark, outline: false, lit: false);
+        m.GableRoof(x - 0.2f, x1 + 0.2f, z - 0.2f, z1 + 0.2f, height - 0.05f, height + 0.34f + 0.11f * depth, roof, wall, ridge);
         _ = facingSouth;
     }
 
