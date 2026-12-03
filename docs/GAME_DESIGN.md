@@ -145,6 +145,8 @@ Neighborhoods are generated from a seed on a street grid: lots along the streets
 
 **Streaming.** Only the scenery near the raccoon is built and drawn: the level is split into 16×16-tile sectors that load within about 34 tiles and unload beyond 46. NPCs far from the raccoon will sleep the same way.
 
+**Beyond the map.** The level never ends in empty space: past each end the street carries on to striped "road closed" barriers, and more houses, fences and trees stand all around and sink into the night fog. This backdrop is looks only (no rooms, no collision; the map edge is solid) and costs about 10k triangles.
+
 **Generation steps (seeded, deterministic):**
 
 1. **Street grid.** Pick a layout template for the district (e.g. 3×3 blocks, a cul-de-sac, a main street with alleys). Streets and sidewalks are fixed tiles.

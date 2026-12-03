@@ -49,6 +49,7 @@ public class RaccoonGame : Game
     private LevelInfo _level = null!;
     private Chunk _chunk = null!;
     private WorldStreamer _streamer = null!;
+    private Backdrop? _backdrop;
     private bool _levelKeyDown;
     private RaccoonController _raccoon = null!;
     private readonly NoiseSystem _noise = new();
@@ -129,6 +130,11 @@ public class RaccoonGame : Game
             bool sneak = PreviewPose == "sneak";
             _controls.Script = _ => (Vector2.UnitX, sneak);
         }
+        else if (PreviewPose == "west")
+        {
+            // Turn to face the west end of the street (the road barriers and the backdrop past the map edge).
+            _controls.Script = t => (t < 2f ? Vector2.UnitX : t < 3.6f ? -Vector2.UnitX : Vector2.Zero, true);
+        }
     }
 
     /// <summary>Generates level <paramref name="number"/> from its seed and puts the raccoon at the den.</summary>
@@ -143,6 +149,9 @@ public class RaccoonGame : Game
 
         _streamer?.Dispose();
         _streamer = new WorldStreamer(_chunk);
+        _backdrop?.Dispose();
+        _backdrop = new Backdrop(_chunk);
+        _backdrop.Upload(GraphicsDevice);
         var spawn = _chunk.FindObject("spawn") ?? new Vector2(_chunk.Width / 2f, _chunk.Height / 2f);
         if (SpawnInHouse is int id && _chunk.GetHouse(id) is { } house)
             spawn = new Vector2(house.FrontDoor.X + 0.5f, house.FrontDoor.Y + 0.5f);
@@ -151,7 +160,7 @@ public class RaccoonGame : Game
         // The first frame waits for the sectors around the raccoon (no pop-in at the start).
         timer.Restart();
         _streamer.Update(_raccoon.Position, GraphicsDevice, wait: true, everything: Overview);
-        Console.WriteLine($"Raccoon: loaded {_streamer.LoadedSectors}/{_streamer.TotalSectors} sectors ({_streamer.TriangleCount} triangles) in {timer.ElapsedMilliseconds} ms");
+        Console.WriteLine($"Raccoon: loaded {_streamer.LoadedSectors}/{_streamer.TotalSectors} sectors ({_streamer.TriangleCount} triangles, backdrop {_backdrop.TriangleCount}) in {timer.ElapsedMilliseconds} ms");
     }
 
     /// <summary>Close-up view of the raccoon from <paramref name="degrees"/> around it (0 = facing it).</summary>
@@ -220,6 +229,7 @@ public class RaccoonGame : Game
         device.SamplerStates[0] = SamplerState.LinearClamp;
 
         DrawSkirt(device);
+        _backdrop?.Draw(device, _effect);
         foreach (var sector in _streamer.Visible) sector.Static.Draw(device, _effect);
         _raccoonModel.Draw(device, _effect, _raccoon, _camera.Eye);
         DrawShadow(device);
@@ -232,6 +242,9 @@ public class RaccoonGame : Game
 
         if (CapturePath != null && ++_frame == CaptureFrame)
         {
+            var metrics = device.Metrics;
+            Console.WriteLine($"Raccoon: frame {_frame}: {metrics.DrawCount} draw calls, {metrics.PrimitiveCount} triangles drawn, " +
+                              $"{_streamer.LoadedSectors}/{_streamer.TotalSectors} sectors loaded");
             SaveScreenshot(CapturePath);
             Exit();
         }
@@ -274,7 +287,7 @@ public class RaccoonGame : Game
     /// <summary>Dark lawn around the chunk, so the view past the map edge reads as ground fading into the night, not a void.</summary>
     private void DrawSkirt(GraphicsDevice device)
     {
-        const float m = 40f;
+        const float m = Backdrop.Reach + 12f;
         float y = -Scenery.RoadDepth - 0.04f;
         var c = new Color(30, 52, 50);
         float w = _chunk.Width, h = _chunk.Height;
@@ -462,6 +475,7 @@ public class RaccoonGame : Game
     protected override void UnloadContent()
     {
         _streamer?.Dispose();
+        _backdrop?.Dispose();
         _raccoonModel?.Dispose();
         _sky?.Dispose();
         base.UnloadContent();

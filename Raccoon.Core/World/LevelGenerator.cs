@@ -15,9 +15,9 @@ namespace Raccoon.World;
 /// </summary>
 public static class LevelGenerator
 {
-    public const int LotDepth = 24;
-    public const int FrontYard = 4;
-    public const int MinLotWidth = 14, MaxLotWidth = 18;
+    public const int LotDepth = 27;
+    public const int FrontYard = 5;
+    public const int MinLotWidth = 16, MaxLotWidth = 20;
     private const int Margin = 2; // grass strip at the west and east ends of the street
 
     // Street rows between the two lot rows: sidewalk ×2, road ×4 (center line on the third), sidewalk ×2.
