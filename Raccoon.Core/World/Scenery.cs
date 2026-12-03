@@ -584,20 +584,6 @@ public sealed class Scenery : IDisposable
     private static readonly Color[] Fabrics = { new(120, 96, 150), new(150, 90, 96), new(84, 120, 140), new(150, 132, 86) };
     private static readonly Color[] CarPaint = { new(170, 70, 80), new(70, 110, 170), new(200, 196, 210), new(80, 140, 110) };
 
-    /// <summary>Which side of the rect is against a wall, as a unit step (defaults to north).</summary>
-    private (int Dx, int Dz) WallSide(TileRect r)
-    {
-        bool All(Func<int, Edge> edgeAt, int from, int to)
-        {
-            for (int i = from; i <= to; i++) if (!Chunk.Blocks(edgeAt(i)) && edgeAt(i) != Edge.Door) return false;
-            return true;
-        }
-        if (All(x => _chunk.NorthEdge(x, r.Z0), r.X0, r.X1)) return (0, -1);
-        if (All(x => _chunk.SouthEdge(x, r.Z1), r.X0, r.X1)) return (0, 1);
-        if (All(z => _chunk.WestEdge(r.X0, z), r.Z0, r.Z1)) return (-1, 0);
-        if (All(z => _chunk.EastEdge(r.X1, z), r.Z0, r.Z1)) return (1, 0);
-        return (0, -1);
-    }
 
     private void BuildFurniture(Furniture item)
     {
@@ -605,27 +591,21 @@ public sealed class Scenery : IDisposable
         var r = item.Rect;
         float x0 = r.X0, z0 = r.Z0, x1 = r.X1 + 1, z1 = r.Z1 + 1;
         uint h = Hash(r.X0, r.Z0, 13);
-        var (wx, wz) = WallSide(r);
+        var wall = FurnitureShape.WallSide(_chunk, r);
+        var (wx, wz) = wall;
 
         void B(float ax, float ay, float az, float bx, float by, float bz, Color c, bool outline = true, bool lit = true) =>
             m.Box(new Vector3(ax, ay, az), new Vector3(bx, by, bz), c, outline, lit);
 
         // Coordinates relative to the wall: "back" is the side against the wall, "depth" goes out into the room.
         // Returns a box spanning [s0,s1] along the wall and [d0,d1] out from it.
+        // (Same mapping as the collision footprints in FurnitureShape.)
         void Against(float s0, float s1, float d0, float d1, float y0, float y1, Color c, bool outline = true)
         {
-            Vector3 a, b;
-            switch (wx, wz)
-            {
-                case (0, -1): a = new(x0 + s0, y0, z0 + d0); b = new(x0 + s1, y1, z0 + d1); break;
-                case (0, 1): a = new(x0 + s0, y0, z1 - d1); b = new(x0 + s1, y1, z1 - d0); break;
-                case (-1, 0): a = new(x0 + d0, y0, z0 + s0); b = new(x0 + d1, y1, z0 + s1); break;
-                default: a = new(x1 - d1, y0, z0 + s0); b = new(x1 - d0, y1, z0 + s1); break;
-            }
-            m.Box(Vector3.Min(a, b), Vector3.Max(a, b), c, outline);
+            var f = FurnitureShape.Against(r, wall, s0, s1, d0, d1);
+            m.Box(new Vector3(f.MinX, y0, f.MinZ), new Vector3(f.MaxX, y1, f.MaxZ), c, outline);
         }
-        float len = wz != 0 ? x1 - x0 : z1 - z0;     // along the wall
-        float depth = wz != 0 ? z1 - z0 : x1 - x0;   // out from the wall
+        var (len, depth) = FurnitureShape.Size(r, wall);
 
         switch (item.Kind)
         {

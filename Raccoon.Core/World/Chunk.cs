@@ -124,6 +124,8 @@ public sealed class Chunk
     private readonly List<ChunkObject> _objects = new();
     private readonly List<House> _houses = new();
     private readonly List<Furniture> _furniture = new();
+    private readonly List<Box2[]> _furnitureBoxes = new(); // footprint of each piece (FurnitureShape)
+    private readonly Dictionary<int, int> _furnitureAt = new(); // tile index → piece index
 
     public Chunk(string name, int width, int height)
     {
@@ -199,7 +201,15 @@ public sealed class Chunk
     internal void SetWestEdge(int x, int z, Edge e) { if (EdgeInBounds(x, z)) _edgeWest[z * (Width + 1) + x] = e; }
     internal void AddObject(ChunkObject o) => _objects.Add(o);
     internal void AddHouse(House h) => _houses.Add(h);
-    internal void AddFurniture(Furniture f) => _furniture.Add(f);
+    /// <summary>Adds a piece of furniture. Call after the house's walls are set: its footprint depends on which wall it stands against.</summary>
+    internal void AddFurniture(Furniture f)
+    {
+        for (int z = f.Rect.Z0; z <= f.Rect.Z1; z++)
+        for (int x = f.Rect.X0; x <= f.Rect.X1; x++)
+            _furnitureAt[z * Width + x] = _furniture.Count;
+        _furniture.Add(f);
+        _furnitureBoxes.Add(FurnitureShape.Footprint(this, f));
+    }
 
     /// <summary>
     /// Stable fingerprint of everything generated. Two levels with the same fingerprint are the same map;
@@ -261,7 +271,14 @@ public sealed class Chunk
                 foreach (var b in FenceBoxes(x, z)) into.Add(b);
                 break;
             case Wall.Furniture:
-                into.Add(new Box2(x + 0.06f, z + 0.06f, x + 0.94f, z + 0.94f));
+                // The piece's real footprint, clipped to this tile (each tile of a big piece adds its own part).
+                if (_furnitureAt.TryGetValue(z * Width + x, out int piece))
+                    foreach (var b in _furnitureBoxes[piece])
+                    {
+                        var clip = new Box2(MathF.Max(b.MinX, x), MathF.Max(b.MinZ, z), MathF.Min(b.MaxX, x + 1), MathF.Min(b.MaxZ, z + 1));
+                        if (clip.MinX < clip.MaxX && clip.MinZ < clip.MaxZ) into.Add(clip);
+                    }
+                else into.Add(new Box2(x + 0.06f, z + 0.06f, x + 0.94f, z + 0.94f));
                 break;
         }
 
