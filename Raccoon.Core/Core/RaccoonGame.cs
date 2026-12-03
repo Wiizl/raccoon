@@ -226,11 +226,7 @@ public class RaccoonGame : Game
         DrawNoise(device);
 
         // House tops and tree crowns last, see-through while the raccoon is behind them.
-        device.DepthStencilState = DepthStencilState.Default;
-        if (!Overview || OverviewRoofs)
-            foreach (var sector in _streamer.Visible)
-                foreach (var group in sector.FadeGroups)
-                    group.Mesh.Draw(device, _effect, Overview ? 1f : group.Alpha);
+        if (!Overview || OverviewRoofs) DrawFadeGroups(device);
 
         if (!Overview) DrawControls();
 
@@ -241,6 +237,38 @@ public class RaccoonGame : Game
         }
 
         base.Draw(gameTime);
+    }
+
+    private readonly List<(float Distance, Scenery.FadeGroup Group)> _seeThrough = new();
+
+    /// <summary>
+    /// House tops and tree crowns. Solid ones first, with depth writes. See-through ones after, farthest first and without
+    /// writing depth: a faded roof must not hide what is behind it (it would cut a hole in the next house's roof and show its rooms).
+    /// </summary>
+    private void DrawFadeGroups(GraphicsDevice device)
+    {
+        device.DepthStencilState = DepthStencilState.Default;
+        _seeThrough.Clear();
+        var eye = new Vector2(_camera.Eye.X, _camera.Eye.Z);
+        foreach (var sector in _streamer.Visible)
+            foreach (var group in sector.FadeGroups)
+            {
+                float alpha = Overview ? 1f : group.Alpha;
+                if (alpha > 0.99f) group.Mesh.Draw(device, _effect, 1f);
+                else
+                {
+                    var r = group.Regions[0];
+                    foreach (var more in group.Regions)
+                        r = new Box2(MathF.Min(r.MinX, more.MinX), MathF.Min(r.MinZ, more.MinZ), MathF.Max(r.MaxX, more.MaxX), MathF.Max(r.MaxZ, more.MaxZ));
+                    var center = new Vector2((r.MinX + r.MaxX) / 2f, (r.MinZ + r.MaxZ) / 2f);
+                    _seeThrough.Add((Vector2.DistanceSquared(eye, center), group));
+                }
+            }
+
+        _seeThrough.Sort((a, b) => b.Distance.CompareTo(a.Distance));
+        device.DepthStencilState = DepthStencilState.DepthRead;
+        foreach (var (_, group) in _seeThrough) group.Mesh.Draw(device, _effect, group.Alpha);
+        device.DepthStencilState = DepthStencilState.Default;
     }
 
     /// <summary>Dark lawn around the chunk, so the view past the map edge reads as ground fading into the night, not a void.</summary>
