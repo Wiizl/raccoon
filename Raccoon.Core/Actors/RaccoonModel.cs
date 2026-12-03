@@ -34,14 +34,31 @@ public sealed class RaccoonModel : IDisposable
 
     private readonly ToonMesh _sphere = ToonMesh.Sphere(18, 12);
     private readonly ToonMesh _smallSphere = ToonMesh.Sphere(10, 7);
-    private readonly ToonBatch _main = new(), _outline = new();
-    private static readonly RasterizerState CullFrontFaces = new() { CullMode = CullMode.CullClockwiseFace };
+    // The raccoon is a rig of rigid parts, one per bone: built and uploaded once, then posed every frame by bone matrices.
+    private readonly CharacterRenderer _renderer;
+    private readonly CharacterMesh _mesh;
+    private CharacterMeshBuilder? _builder;  // only while the rig is being built
+    private readonly List<bool> _hasOutline = new();
+    private Matrix[] _bones = Array.Empty<Matrix>(), _outlineBones = Array.Empty<Matrix>();
+    private int _part;
 
     private float _stride, _time, _crouch, _blink = 2f, _moving;
-    private Vector3 _eye;
     private Matrix _root;
 
-    public RaccoonModel(GraphicsDevice device) { }
+    public RaccoonModel(GraphicsDevice device, CharacterRenderer renderer)
+    {
+        _renderer = renderer;
+        // Run the pose code once to learn the parts (Part() registers each one), then upload them as one mesh.
+        _builder = new CharacterMeshBuilder();
+        _root = Matrix.Identity;
+        Build();
+        _mesh = _builder.Build(device);
+        _builder = null;
+        _bones = new Matrix[_mesh.BoneCount];
+        _outlineBones = new Matrix[_mesh.BoneCount];
+    }
+
+    public int TriangleCount => _mesh.TriangleCount;
 
     public void Update(float dt, RaccoonController raccoon)
     {
@@ -62,21 +79,15 @@ public sealed class RaccoonModel : IDisposable
 
     public void Draw(GraphicsDevice device, BasicEffect effect, RaccoonController raccoon, Vector3 eye)
     {
-        _eye = eye;
         _root = Matrix.CreateRotationY(raccoon.Yaw) * Matrix.CreateTranslation(raccoon.Position.X, raccoon.GroundY, raccoon.Position.Y);
-        _main.Clear();
-        _outline.Clear();
-        Build();
-
-        effect.World = Matrix.Identity;
-        device.RasterizerState = CullFrontFaces;
-        _outline.Draw(device, effect);
-        device.RasterizerState = RasterizerState.CullCounterClockwise;
-        _main.Draw(device, effect);
+        Build(); // fills the bone matrices
+        _renderer.Draw(device, _mesh, _bones, _outlineBones, OutlineColor, effect, eye);
     }
 
+    /// <summary>Poses every part. Each Part() call is one bone, always in the same order (hide a part, don't skip it).</summary>
     private void Build()
     {
+        _part = 0;
         float g = MathF.Min(_moving * 3f, 1f);          // how much of the run cycle shows
         float c = _crouch;
         float s = _stride;
@@ -150,8 +161,8 @@ public sealed class RaccoonModel : IDisposable
             // Eye with a highlight; squashed shut when blinking.
             float open = _blink > 0f ? 1f : 0.15f;
             Part(_smallSphere, E(new Vector3(0.07f * side, 0.2f, 0.176f), new Vector3(0.04f, 0.05f * open, 0.028f)) * head, Eye, outline: false);
-            if (_blink > 0f)
-                Part(_smallSphere, E(new Vector3(0.058f * side, 0.222f, 0.2f), new Vector3(0.014f, 0.014f, 0.008f)) * head, Shine, outline: false);
+            Part(_smallSphere, _blink > 0f ? E(new Vector3(0.058f * side, 0.222f, 0.2f), new Vector3(0.014f, 0.014f, 0.008f)) * head : CharacterRenderer.Hidden,
+                 Shine, outline: false);
             // Ears: cream rim, dark inside.
             var ear = Matrix.CreateRotationZ(-0.35f * side) * Matrix.CreateTranslation(0.12f * side, 0.34f, -0.02f) * head;
             Part(_sphere, Matrix.CreateScale(0.068f, 0.088f, 0.032f) * ear, Cream);
@@ -166,10 +177,17 @@ public sealed class RaccoonModel : IDisposable
 
     private void Part(ToonMesh mesh, Matrix local, Color color, bool outline = true)
     {
+        int i = _part++;
+        if (_builder != null)
+        {
+            _builder.AddPart(mesh, color);
+            _hasOutline.Add(outline);
+            return;
+        }
         var world = local * _root;
-        _main.AddLit(mesh, world, color, _eye);
-        if (outline) _outline.AddOutline(mesh, world, OutlineWidth, OutlineColor);
+        _bones[i] = world;
+        _outlineBones[i] = _hasOutline[i] ? CharacterRenderer.Grow(world, OutlineWidth) : CharacterRenderer.Hidden;
     }
 
-    public void Dispose() { }
+    public void Dispose() => _mesh.Dispose();
 }
