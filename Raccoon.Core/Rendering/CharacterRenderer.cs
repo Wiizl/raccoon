@@ -55,7 +55,9 @@ public sealed class CharacterRenderer : IDisposable
 
     /// <summary>
     /// Draws <paramref name="mesh"/> posed by <paramref name="bones"/> (world matrices). The outline pass uses
-    /// <paramref name="outlineBones"/>: the same parts grown a little, or collapsed to hide a part's outline.
+    /// <paramref name="outlineBones"/>: the same parts grown a little, or collapsed to hide a part's outline. A mesh with its
+    /// own outline hull (<see cref="CharacterMesh.OutlineVertices"/>, e.g. a loaded <see cref="GlbModel"/>) can pass
+    /// <paramref name="bones"/> for both.
     /// <paramref name="scene"/> supplies view, projection and fog so the character matches the world.
     /// <paramref name="brightness"/> scales the moonlight (the night's exposure, darker indoors); <paramref name="glow"/> is
     /// extra light from nearby lamps (see <see cref="LightPools.LightAt"/>).
@@ -80,20 +82,22 @@ public sealed class CharacterRenderer : IDisposable
         }
         _outline.EmissiveColor = outlineColor.ToVector3();
         _surface.Texture = mesh.Texture;
+        _surface.WeightsPerVertex = _outline.WeightsPerVertex = mesh.WeightsPerVertex;
         // Edge light travels from behind the character toward the camera, catching the silhouette.
         var center = bones.Length > 0 ? bones[0].Translation : Vector3.Zero;
         var toward = new Vector3(eye.X - center.X, 0f, eye.Z - center.Z);
         _surface.DirectionalLight2.Direction = toward.LengthSquared() > 1e-6f ? Vector3.Normalize(toward) : Vector3.Forward;
 
-        device.SetVertexBuffer(mesh.Vertices);
         device.BlendState = BlendState.Opaque;
         device.SamplerStates[0] = SamplerState.PointClamp;
 
-        _outline.SetBoneTransforms(outlineBones);
+        device.SetVertexBuffer(mesh.OutlineVertices ?? mesh.Vertices);
+        _outline.SetBoneTransforms(mesh.OutlineVertices != null ? bones : outlineBones);
         device.RasterizerState = CullFrontFaces;
         _outline.CurrentTechnique.Passes[0].Apply();
         device.DrawPrimitives(PrimitiveType.TriangleList, 0, mesh.TriangleCount);
 
+        device.SetVertexBuffer(mesh.Vertices);
         _surface.SetBoneTransforms(bones);
         device.RasterizerState = RasterizerState.CullCounterClockwise;
         _surface.CurrentTechnique.Passes[0].Apply();

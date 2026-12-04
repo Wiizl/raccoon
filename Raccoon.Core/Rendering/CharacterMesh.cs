@@ -40,11 +40,19 @@ public sealed class CharacterMesh : IDisposable
     public required VertexBuffer Vertices { get; init; }
     public required Texture2D Texture { get; init; }
     public required int BoneCount { get; init; }
+    /// <summary>
+    /// Optional outline hull (the mesh pushed out along its normals), drawn with the same bones. Without it the renderer
+    /// draws <see cref="Vertices"/> with separate outline bones, which suits rigid parts built from unit primitives.
+    /// </summary>
+    public VertexBuffer? OutlineVertices { get; init; }
+    /// <summary>Bone weights each vertex uses: 1, 2 or 4.</summary>
+    public int WeightsPerVertex { get; init; } = 1;
     public int TriangleCount => Vertices.VertexCount / 3;
 
     public void Dispose()
     {
         Vertices.Dispose();
+        OutlineVertices?.Dispose();
         Texture.Dispose();
     }
 }

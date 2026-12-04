@@ -27,5 +27,7 @@
     <EmbeddedResource Include="Data\**\*.json" />
     <!-- Title art shown at start (SplashScreen), read with Texture2D.FromStream, so it needs no content pipeline either. -->
     <EmbeddedResource Include="Content\splash.jpg" LogicalName="Raccoon.Content.splash.jpg" />
+    <!-- Rigged models (GlbModel.FromResource), made by the scripts in tools/blender. -->
+    <EmbeddedResource Include="Content\Models\*.glb" LogicalName="Raccoon.Content.Models.%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

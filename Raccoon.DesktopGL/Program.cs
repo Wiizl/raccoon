@@ -7,6 +7,7 @@
 //   --level <n>           start on level n (default 1); [ and ] switch levels while playing
 //   --house <n>           start inside house n, behind its front door
 //   --overview            camera high above the whole level; --plan does the same with roofs hidden (floor plans)
+//   --npc-clip <name>     hold the test animal control worker on one clip: Idle, Walk, Run or Alert
 //   --splash              show the title art at start (on by default with no arguments; the flags above skip it)
 string? capture = null;
 int frame = 260;
@@ -17,6 +18,7 @@ int level = 1;
 int? house = null;
 bool overview = false, roofs = true;
 bool splash = args.Length == 0;
+string? npcClip = null;
 for (int i = 0; i < args.Length; i++)
 {
     if (args[i] == "--capture" && i + 1 < args.Length) capture = args[++i];
@@ -29,7 +31,8 @@ for (int i = 0; i < args.Length; i++)
     else if (args[i] == "--overview") overview = true;
     else if (args[i] == "--plan") { overview = true; roofs = false; }
     else if (args[i] == "--splash") splash = true;
+    else if (args[i] == "--npc-clip" && i + 1 < args.Length) npcClip = args[++i];
 }
 
-using var game = new Raccoon.RaccoonGame { CapturePath = capture, CaptureFrame = frame, DemoMode = demo, PreviewAngle = preview, PreviewPose = pose, StartLevel = level, Overview = overview, OverviewRoofs = roofs, SpawnInHouse = house, ShowSplash = splash };
+using var game = new Raccoon.RaccoonGame { CapturePath = capture, CaptureFrame = frame, DemoMode = demo, PreviewAngle = preview, PreviewPose = pose, StartLevel = level, Overview = overview, OverviewRoofs = roofs, SpawnInHouse = house, ShowSplash = splash, NpcClip = npcClip };
 game.Run();

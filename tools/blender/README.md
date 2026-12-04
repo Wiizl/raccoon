@@ -27,6 +27,6 @@ python tools/blender/animal_control_npc.py --preview out/          # after: pip 
 - Every vertex is weighted 100% to one bone (rigid parts), so it maps directly onto `CharacterVertex` with one bone index.
 - Clips, all in place and looping at 24 fps: `Idle` (3 s), `Walk` (1.17 s), `Run` (0.67 s), `Alert` (4 s: crouch, raise the pole, look left then right).
 
-There is no GLB loader in the game yet. To use it, the game needs a small reader for the GLB's JSON + binary chunk
-(positions, normals, UVs, joints, weights, the embedded PNG via `Texture2D.FromStream`, inverse bind matrices, the node
-hierarchy and the animation channels sampled per frame) feeding `CharacterMesh` and `CharacterRenderer`.
+In game it is loaded by `Rendering/GlbModel.cs` (embedded resource, parsed on the CPU, uploaded as a `CharacterMesh` with an
+outline hull) and drawn by `CharacterRenderer` like the raccoon. `Actors/AnimalControlNpc.cs` is a test worker placed a few tiles
+ahead of the raccoon at the start: it idles and plays Alert every few seconds. `--npc-clip Walk` (desktop) holds it on one clip.

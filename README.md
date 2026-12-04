@@ -6,8 +6,9 @@ The design lives in [docs/GAME_DESIGN.md](docs/GAME_DESIGN.md).
 **Current state: milestone 1, the movement prototype, plus seeded level generation.** A smooth low-poly, toon-shaded raccoon in a generated
 suburb street (level N is always the same map, see [docs/LEVEL_GENERATION.md](docs/LEVEL_GENERATION.md)) with walk-in houses, always-visible
 on-screen controls (movement pad and Sneak button), movement noise, a third-person camera behind the raccoon, and grid tile collision.
-Rendering is real 3D (smooth low-poly with toon shading and outlines); all gameplay runs on the flat 2D tile grid. Every model is generated in code,
-so there is no content pipeline or art assets to build.
+Rendering is real 3D (smooth low-poly with toon shading and outlines); all gameplay runs on the flat 2D tile grid. Models are generated in code,
+except rigged characters, which are GLB files made by scripts in [tools/blender](tools/blender) and embedded as resources (no content pipeline).
+A placeholder animal control worker stands near the start to show the GLB path.
 
 ![Third-person view on the street: brick, concrete and plank houses](docs/screenshot-front-yard.png)
 ![Inside a house: roof and upper walls fade so the rooms show](docs/screenshot-roof-fade.png)

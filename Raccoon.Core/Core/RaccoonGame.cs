@@ -38,6 +38,8 @@ public class RaccoonGame : Game
     public int? SpawnInHouse { get; init; }
     /// <summary>Show the title art (<see cref="SplashScreen"/>) at start. The desktop test flags turn it off.</summary>
     public bool ShowSplash { get; init; } = true;
+    /// <summary>Holds the test animal control worker on one clip (Idle, Walk, Run, Alert) instead of its idle/alert loop (desktop testing).</summary>
+    public string? NpcClip { get; init; }
 
     private static readonly Color Night = NightSky.Horizon;
 
@@ -66,6 +68,7 @@ public class RaccoonGame : Game
     private readonly VertexPositionColor[] _ring = new VertexPositionColor[RingSegments * 6];
     private const int RingSegments = 40;
     private RaccoonModel _raccoonModel = null!;
+    private AnimalControlNpc? _npc;  // test NPC near the start until guards have AI
     private readonly VertexPositionColor[] _shadow = new VertexPositionColor[ShadowSegments * 3];
     private const int ShadowSegments = 20;
     private readonly VertexPositionColor[] _skirt = new VertexPositionColor[6];
@@ -236,6 +239,7 @@ public class RaccoonGame : Game
         if (PreviewPose == "leave" && _doors.All.Where(d => !d.Locked && d.Out.Y != 0).OrderBy(d => d.Center.X).FirstOrDefault() is { } exit)
             spawn = exit.Center - new Vector2(exit.Out.X, exit.Out.Y) * 0.5f;
         _raccoon = new RaccoonController(_chunk, spawn, _noise);
+        PlaceTestNpc(spawn);
         // The camera stays out of houses the raccoon isn't in (with a margin for the walls and roof overhang).
         _camera.Blocks = p =>
         {
@@ -254,6 +258,23 @@ public class RaccoonGame : Game
         timer.Restart();
         _streamer.Update(_raccoon.Position, GraphicsDevice, wait: true, everything: Overview);
         Console.WriteLine($"Raccoon: loaded {_streamer.LoadedSectors}/{_streamer.TotalSectors} sectors ({_streamer.TriangleCount} triangles, backdrop {_backdrop.TriangleCount}) in {timer.ElapsedMilliseconds} ms");
+    }
+
+    /// <summary>
+    /// Puts the test animal control worker a few tiles ahead of the raccoon (it starts facing east), turned toward it,
+    /// on the first free spot found. Only a showcase for the imported model; it has no AI yet.
+    /// </summary>
+    private void PlaceTestNpc(Vector2 spawn)
+    {
+        _npc?.Dispose();
+        _npc = null;
+        foreach (var offset in new[] { new Vector2(2.6f, 0.6f), new Vector2(2.6f, -0.6f), new Vector2(3.5f, 0f), new Vector2(1.8f, 1.2f), new Vector2(1.8f, -1.2f) })
+        {
+            var at = spawn + offset;
+            if (!_chunk.InBounds((int)MathF.Floor(at.X), (int)MathF.Floor(at.Y)) || _raccoon.Blocked(at)) continue;
+            _npc = new AnimalControlNpc(GraphicsDevice, _characters!, at, MathF.Atan2(spawn.X - at.X, spawn.Y - at.Y)) { HoldClip = NpcClip };
+            return;
+        }
     }
 
     /// <summary>Close-up view of the raccoon from <paramref name="degrees"/> around it (0 = facing it).</summary>
@@ -297,6 +318,7 @@ public class RaccoonGame : Game
         _raccoon.Update(dt, move, _controls.Sneaking, _controls.Sprinting);
         _doors?.Update(_raccoon.Position, move, dt);
         _raccoonModel.Update(dt, _raccoon);
+        _npc?.Update(dt);
         bool inside = _chunk.HouseAt((int)MathF.Floor(_raccoon.Position.X), (int)MathF.Floor(_raccoon.Position.Y)) != 0;
         _indoors += ((inside ? 1f : 0f) - _indoors) * (1f - MathF.Exp(-6f * dt));
 
@@ -356,7 +378,14 @@ public class RaccoonGame : Game
         var brightness = Vector3.Lerp(Vector3.One, NightLighting.Indoors, _indoors) * NightLighting.Exposure;
         var glow = (_lights?.LightAt(_raccoon.Position) ?? Vector3.Zero) * 0.5f * (1f - _indoors);
         _raccoonModel.Draw(device, _effect, _raccoon, _camera.Eye, brightness, glow);
-        DrawShadow(device);
+        if (_npc != null)
+        {
+            float npcGround = _chunk.GroundHeight((int)MathF.Floor(_npc.Position.X), (int)MathF.Floor(_npc.Position.Y));
+            var npcGlow = (_lights?.LightAt(_npc.Position) ?? Vector3.Zero) * 0.5f * (1f - _indoors);
+            _npc.Draw(device, _effect, npcGround, _camera.Eye, brightness, npcGlow);
+            DrawShadow(device, new Vector3(_npc.Position.X, npcGround + 0.01f, _npc.Position.Y), 0.34f);
+        }
+        DrawShadow(device, new Vector3(_raccoon.Position.X, _raccoon.GroundY + 0.01f, _raccoon.Position.Y), 0.3f);
         DrawNoise(device);
 
         // House tops and tree crowns last, see-through while the raccoon is behind them.
@@ -484,18 +513,17 @@ public class RaccoonGame : Game
         device.DepthStencilState = DepthStencilState.Default;
     }
 
-    /// <summary>Soft blob shadow under the raccoon.</summary>
-    private void DrawShadow(GraphicsDevice device)
+    /// <summary>Soft blob shadow under a character.</summary>
+    private void DrawShadow(GraphicsDevice device, Vector3 center, float radius)
     {
-        var center = new Vector3(_raccoon.Position.X, _raccoon.GroundY + 0.01f, _raccoon.Position.Y);
         var inner = new Color(0, 0, 0, 0.62f); // premultiplied black
         var outer = new Color(0, 0, 0, 0);
         for (int i = 0; i < ShadowSegments; i++)
         {
             float a0 = MathHelper.TwoPi * i / ShadowSegments, a1 = MathHelper.TwoPi * (i + 1) / ShadowSegments;
             _shadow[i * 3] = new VertexPositionColor(center, inner);
-            _shadow[i * 3 + 1] = new VertexPositionColor(center + new Vector3(MathF.Cos(a0) * 0.3f, 0, MathF.Sin(a0) * 0.32f), outer);
-            _shadow[i * 3 + 2] = new VertexPositionColor(center + new Vector3(MathF.Cos(a1) * 0.3f, 0, MathF.Sin(a1) * 0.32f), outer);
+            _shadow[i * 3 + 1] = new VertexPositionColor(center + new Vector3(MathF.Cos(a0) * radius, 0, MathF.Sin(a0) * radius * 1.07f), outer);
+            _shadow[i * 3 + 2] = new VertexPositionColor(center + new Vector3(MathF.Cos(a1) * radius, 0, MathF.Sin(a1) * radius * 1.07f), outer);
         }
         device.BlendState = BlendState.AlphaBlend;
         device.DepthStencilState = DepthStencilState.DepthRead;
@@ -684,6 +712,7 @@ public class RaccoonGame : Game
         _doors?.Dispose();
         _padlock?.Dispose();
         _raccoonModel?.Dispose();
+        _npc?.Dispose();
         _characters?.Dispose();
         _lights?.Dispose();
         _sky?.Dispose();
