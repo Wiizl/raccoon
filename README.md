@@ -74,3 +74,9 @@ Folders follow the modules in the design doc.
 * `Actors/RaccoonController.cs` — full-speed or sneak movement, movement noise, axis-separated collision with corner slipping.
 * `Gameplay/NoiseSystem.cs` — active noise circles; threats will ask it whether they hear the raccoon.
 * `Actors/RaccoonModel.cs` — the raccoon hero (styled after the reference sprite sheet: chibi head, mask, striped tail, boots, gloves, red scarf) built from rounded parts (one bone each, uploaded once) and animated in code: run cycle, lean and bob, crouch when sneaking, tail sway, fluttering scarf, blinking.
+
+## Todo liste
+
+* Make interior walls ot trasparent so we have to actually explore every house. Also no need to see outside. Maybe make windows actually transparent
+* Add trash cans in backyard, trash bags in front of house
+* Make proof of concemt NPC AI - animal control, later make it react to seeing/hearing raccoon
