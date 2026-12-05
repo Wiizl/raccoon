@@ -122,6 +122,26 @@ public class LevelGenerationTests
     }
 
     [Fact]
+    public void FenceStylesVary()
+    {
+        // Every style shows up within a few levels, and a level usually mixes more than one.
+        var seen = new HashSet<FenceStyle>();
+        int mixed = 0;
+        for (int n = 1; n <= 12; n++)
+        {
+            var chunk = LevelGenerator.Generate(Config.Level(n));
+            var styles = new HashSet<FenceStyle>();
+            for (int z = 0; z < chunk.Height; z++)
+            for (int x = 0; x < chunk.Width; x++)
+                if (chunk.WallAt(x, z) == Wall.Fence) styles.Add(chunk.FenceStyleAt(x, z));
+            seen.UnionWith(styles);
+            if (styles.Count > 1) mixed++;
+        }
+        Assert.Equal(Enum.GetValues<FenceStyle>().Length, seen.Count);
+        Assert.True(mixed >= 9, $"only {mixed} of 12 levels mix fence styles");
+    }
+
+    [Fact]
     public void ProgressionNumbersLevelsAcrossChapters()
     {
         var first = Config.Level(1);
