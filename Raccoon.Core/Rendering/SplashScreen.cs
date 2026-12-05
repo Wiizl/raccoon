@@ -26,7 +26,7 @@ public sealed class SplashScreen : IDisposable
         using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(Resource)
             ?? throw new InvalidOperationException($"Missing embedded resource {Resource}");
         _texture = Texture2D.FromStream(device, stream);
-        if (Version is { Length: > 0 } version) _version = PixelText.Render(device, "Version " + version);
+        if (Version is { Length: > 0 } version) _version = PixelText.Render(device, "v" + version);
     }
 
     /// <summary>
@@ -82,7 +82,7 @@ public sealed class SplashScreen : IDisposable
         if (_version != null)
         {
             // White version number, centered near the bottom, with a soft dark shadow so it reads over the art.
-            int px = Math.Max(1, Math.Min(vp.Width, vp.Height) / 160);
+            int px = Math.Max(2, Math.Min(vp.Width, vp.Height) / 90);
             int w = _version.Width * px, h = _version.Height * px;
             var at = new Rectangle(screen.Center.X - w / 2, vp.Height - h - vp.Height / 20, w, h);
             batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp, DepthStencilState.None, RasterizerState.CullNone);
