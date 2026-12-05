@@ -20,6 +20,22 @@ public enum Ground : byte
 /// <summary>Solid things that fill (part of) a tile.</summary>
 public enum Wall : byte { None, Hedge, Fence, Tree, Furniture }
 
+/// <summary>
+/// What a <see cref="Wall.Fence"/> tile is built from. All have the same footprint (a post plus rails toward neighboring
+/// fences, see <see cref="Chunk.FenceBoxes"/>); they differ in looks, and only the brick wall hides what is behind it.
+/// </summary>
+public enum FenceStyle : byte
+{
+    /// <summary>Wooden boards on two rails.</summary>
+    Wood,
+    /// <summary>Black metal bars with pointed tops (see-through).</summary>
+    MetalBars,
+    /// <summary>Low brick wall with a stone coping (solid, blocks sight).</summary>
+    Brick,
+    /// <summary>Chain-link mesh between steel posts (see-through).</summary>
+    ChainLink,
+}
+
 /// <summary>Non-solid props.</summary>
 public enum Decoration : byte { None, Bush, Flowers, StormDrain }
 
@@ -117,6 +133,7 @@ public sealed class Chunk
     private readonly Ground[] _ground;
     private readonly Wall[] _walls;
     private readonly Decoration[] _decoration;
+    private readonly FenceStyle[] _fence;
     private readonly Edge[] _edgeNorth; // (Width + 1) × (Height + 1): edge on the north side of tile (x, z)
     private readonly Edge[] _edgeWest;  // (Width + 1) × (Height + 1): edge on the west side of tile (x, z)
     private readonly short[] _house;    // 0 = outside, else House.Id
@@ -142,6 +159,7 @@ public sealed class Chunk
         _ground = new Ground[width * height];
         _walls = new Wall[width * height];
         _decoration = new Decoration[width * height];
+        _fence = new FenceStyle[width * height];
         _house = new short[width * height];
         _room = new RoomType[width * height];
         _edgeNorth = new Edge[(width + 1) * (height + 1)];
@@ -152,6 +170,10 @@ public sealed class Chunk
     public Ground GroundAt(int x, int z) => InBounds(x, z) ? _ground[z * Width + x] : Ground.Grass;
     public Wall WallAt(int x, int z) => InBounds(x, z) ? _walls[z * Width + x] : Wall.None;
     public Decoration DecorationAt(int x, int z) => InBounds(x, z) ? _decoration[z * Width + x] : Decoration.None;
+    /// <summary>What the fence on this tile is built from (only meaningful where <see cref="WallAt"/> is <see cref="Wall.Fence"/>).</summary>
+    public FenceStyle FenceStyleAt(int x, int z) => InBounds(x, z) ? _fence[z * Width + x] : FenceStyle.Wood;
+    /// <summary>True for fences one can see through (all but the brick wall). Meant for NPC sight lines.</summary>
+    public static bool SeeThrough(FenceStyle s) => s != FenceStyle.Brick;
     /// <summary>Id of the house this tile is inside of, or 0.</summary>
     public int HouseAt(int x, int z) => InBounds(x, z) ? _house[z * Width + x] : 0;
     public RoomType RoomAt(int x, int z) => InBounds(x, z) ? _room[z * Width + x] : RoomType.None;
@@ -197,6 +219,13 @@ public sealed class Chunk
 
     internal void SetGround(int x, int z, Ground g) { if (InBounds(x, z)) _ground[z * Width + x] = g; }
     internal void SetWall(int x, int z, Wall w) { if (InBounds(x, z)) _walls[z * Width + x] = w; }
+    /// <summary>Puts a fence of the given style on the tile.</summary>
+    internal void SetFence(int x, int z, FenceStyle style)
+    {
+        if (!InBounds(x, z)) return;
+        _walls[z * Width + x] = Wall.Fence;
+        _fence[z * Width + x] = style;
+    }
     internal void SetDecoration(int x, int z, Decoration d) { if (InBounds(x, z)) _decoration[z * Width + x] = d; }
     internal void SetHouse(int x, int z, int id, RoomType room)
     {
@@ -233,6 +262,7 @@ public sealed class Chunk
         h = StableHash.Add(h, System.Runtime.InteropServices.MemoryMarshal.AsBytes(_edgeNorth.AsSpan()));
         h = StableHash.Add(h, System.Runtime.InteropServices.MemoryMarshal.AsBytes(_edgeWest.AsSpan()));
         h = StableHash.Add(h, System.Runtime.InteropServices.MemoryMarshal.AsBytes(_room.AsSpan()));
+        h = StableHash.Add(h, System.Runtime.InteropServices.MemoryMarshal.AsBytes(_fence.AsSpan()));
         foreach (var house in _houses)
         {
             h = StableHash.Add(h, house.Id);

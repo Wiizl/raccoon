@@ -21,6 +21,8 @@ public static class LevelGenerator
     private const int Margin = 2; // grass strip at the west and east ends of the street
     /// <summary>Share of houses with a (cosmetic) second storey on the main wing.</summary>
     private const float UpperFloorChance = 0.35f;
+    /// <summary>How often each <see cref="FenceStyle"/> is picked for a lot (Wood, MetalBars, Brick, ChainLink).</summary>
+    private static readonly float[] FenceWeights = { 0.4f, 0.2f, 0.2f, 0.2f };
 
     // Street rows between the two lot rows: sidewalk ×2, road ×4 (center line on the third), sidewalk ×2.
     private static readonly Ground[] StreetRows =
@@ -121,6 +123,11 @@ public static class LevelGenerator
         var upperFloor = new bool[lots];
         for (int i = 0; i < lots; i++) upperFloor[i] = storeyRoll.Chance(UpperFloorChance);
 
+        // Fence style per lot (wood, metal bars, brick, chain-link), on its own fork too.
+        var fenceRoll = rng.Fork("fences");
+        var fences = new FenceStyle[lots];
+        for (int i = 0; i < lots; i++) fences[i] = (FenceStyle)fenceRoll.PickWeighted(FenceWeights);
+
         int houseId = 0;
         int lotIndex = 0;
         for (int b = 0; b < blocks.Count; b++)
@@ -130,14 +137,15 @@ public static class LevelGenerator
             foreach (int w in widths)
             {
                 var frame = new LotFrame(ox, oz, w, mirror);
-                BuildLot(chunk, frame, rng.Fork("lot", lotIndex), ++houseId, locked, lockedUp[lotIndex], upperFloor[lotIndex], materials);
+                BuildLot(chunk, frame, rng.Fork("lot", lotIndex), ++houseId, locked, lockedUp[lotIndex], upperFloor[lotIndex], fences[lotIndex], materials);
                 ox += w;
                 lotIndex++;
             }
-            // Fence along the east side of the block's last lot.
+            // Fence along the east side of the block's last lot, in that lot's style.
             var last = new LotFrame(ox, oz, 1, mirror);
+            var lastStyle = fences[lotIndex - 1];
             for (int z = 1; z < LotDepth - FrontYard - 1; z++)
-                last.Set(chunk, 0, z, (c, x, zz) => c.SetWall(x, zz, Wall.Fence));
+                last.Set(chunk, 0, z, (c, x, zz) => c.SetFence(x, zz, lastStyle));
         }
         return chunk;
     }
@@ -207,7 +215,7 @@ public static class LevelGenerator
         }
     }
 
-    private static void BuildLot(Chunk chunk, LotFrame f, Rng rng, int houseId, float locked, bool lockedUp, bool upperFloor, IReadOnlyList<Material> materials)
+    private static void BuildLot(Chunk chunk, LotFrame f, Rng rng, int houseId, float locked, bool lockedUp, bool upperFloor, FenceStyle fence, IReadOnlyList<Material> materials)
     {
         int frontRow = LotDepth - 1 - FrontYard;
         HousePlanner.Plan? plan = null;
@@ -262,7 +270,7 @@ public static class LevelGenerator
 
         // Hedge along the back of the lot (the map edge), fence along the west side up to the front of the house.
         for (int x = 0; x < f.Width; x++) f.Set(chunk, x, 0, (c, xx, zz) => c.SetWall(xx, zz, Wall.Hedge));
-        for (int z = 1; z < LotDepth - FrontYard - 1; z++) f.Set(chunk, 0, z, (c, xx, zz) => c.SetWall(xx, zz, Wall.Fence));
+        for (int z = 1; z < LotDepth - FrontYard - 1; z++) f.Set(chunk, 0, z, (c, xx, zz) => c.SetFence(xx, zz, fence));
 
         // Front path from the door to the sidewalk; driveway from the garage.
         for (int z = plan.FrontDoorOutside.Y; z < LotDepth; z++)

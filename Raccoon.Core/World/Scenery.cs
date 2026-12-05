@@ -274,6 +274,17 @@ public sealed class Scenery : IDisposable
 
     private void BuildFence(int tx, int tz)
     {
+        switch (_chunk.FenceStyleAt(tx, tz))
+        {
+            case FenceStyle.MetalBars: BuildMetalFence(tx, tz); break;
+            case FenceStyle.Brick: BuildBrickWall(tx, tz); break;
+            case FenceStyle.ChainLink: BuildChainLink(tx, tz); break;
+            default: BuildWoodFence(tx, tz); break;
+        }
+    }
+
+    private void BuildWoodFence(int tx, int tz)
+    {
         bool first = true;
         foreach (var box in _chunk.FenceBoxes(tx, tz))
         {
@@ -285,21 +296,182 @@ public sealed class Scenery : IDisposable
                 Static.Box(c - new Vector3(0.07f, 0, 0.07f), c + new Vector3(0.07f, FenceHeight + 0.1f, 0.07f), FenceDark);
                 continue;
             }
-            bool alongX = box.MaxX - box.MinX > box.MaxZ - box.MinZ;
-            float midA = alongX ? (box.MinZ + box.MaxZ) / 2f : (box.MinX + box.MaxX) / 2f;
-            float from = alongX ? box.MinX : box.MinZ, to = alongX ? box.MaxX : box.MaxZ;
+            var arm = FenceArm.Of(box);
+            float from = arm.Along0, to = arm.Along1, midA = arm.Across;
 
             // Two rails behind the boards...
             foreach (float y in new[] { 0.18f, 0.48f })
-                Static.Box(P(from, midA - 0.045f, y), P(to, midA - 0.015f, y + 0.07f), FenceDark, outline: false);
+                Static.Box(arm.P(from, midA - 0.045f, y), arm.P(to, midA - 0.015f, y + 0.07f), FenceDark, outline: false);
             // ...and vertical boards with gaps.
             for (float s = from + 0.02f; s < to - 0.03f; s += 0.125f)
             {
                 float e = MathF.Min(s + 0.095f, to);
-                Static.Box(P(s, midA - 0.015f, 0f), P(e, midA + 0.025f, FenceHeight), Fence);
+                Static.Box(arm.P(s, midA - 0.015f, 0f), arm.P(e, midA + 0.025f, FenceHeight), Fence);
             }
+        }
+    }
 
-            Vector3 P(float along, float across, float y) => alongX ? new Vector3(along, y, across) : new Vector3(across, y, along);
+    /// <summary>
+    /// One rail of a fence tile (a <see cref="Chunk.FenceBoxes"/> box other than the center post) in its own frame:
+    /// "along" runs with the fence, "across" through it.
+    /// </summary>
+    private readonly record struct FenceArm(bool AlongX, float Along0, float Along1, float Across)
+    {
+        public static FenceArm Of(Box2 box)
+        {
+            bool alongX = box.MaxX - box.MinX > box.MaxZ - box.MinZ;
+            return alongX
+                ? new FenceArm(true, box.MinX, box.MaxX, (box.MinZ + box.MaxZ) / 2f)
+                : new FenceArm(false, box.MinZ, box.MaxZ, (box.MinX + box.MaxX) / 2f);
+        }
+
+        /// <summary>The same arm, stretched from the tile edge to the tile center (for panels hung between center posts).</summary>
+        public FenceArm ToCenter(int tx, int tz)
+        {
+            float center = AlongX ? tx + 0.5f : tz + 0.5f;
+            return MathF.Abs(Along0 - center) < MathF.Abs(Along1 - center) ? this with { Along0 = center } : this with { Along1 = center };
+        }
+
+        public float Length => Along1 - Along0;
+        public Vector3 P(float along, float across, float y) => AlongX ? new Vector3(along, y, across) : new Vector3(across, y, along);
+        /// <summary>Axis-aligned box from two corners given in the arm's frame.</summary>
+        public void Box(SceneMesh m, float a0, float c0, float y0, float a1, float c1, float y1, Color color, bool outline = true) =>
+            m.Box(Vector3.Min(P(a0, c0, y0), P(a1, c1, y1)), Vector3.Max(P(a0, c0, y0), P(a1, c1, y1)), color, outline);
+        /// <summary>Unit normal pointing across the arm (toward +across).</summary>
+        public Vector3 Side => AlongX ? Vector3.UnitZ : Vector3.UnitX;
+    }
+
+    private const float MetalHeight = 0.74f;
+    private static readonly Color Metal = new(40, 40, 54), MetalLight = new(62, 62, 80);
+
+    /// <summary>Black metal railing: square posts with a ball cap, two flat rails and thin bars poking up into points.</summary>
+    private void BuildMetalFence(int tx, int tz)
+    {
+        bool first = true;
+        foreach (var box in _chunk.FenceBoxes(tx, tz))
+        {
+            if (first)
+            {
+                first = false;
+                var c = new Vector3(tx + 0.5f, 0, tz + 0.5f);
+                Static.Box(c - new Vector3(0.045f, 0, 0.045f), c + new Vector3(0.045f, MetalHeight + 0.06f, 0.045f), Metal);
+                Static.Ellipsoid(_smallSphere, c + new Vector3(0, MetalHeight + 0.09f, 0), new Vector3(0.04f), MetalLight);
+                continue;
+            }
+            var arm = FenceArm.Of(box).ToCenter(tx, tz);
+            float m = arm.Across;
+            foreach (float y in new[] { 0.08f, MetalHeight - 0.1f })
+                arm.Box(Static, arm.Along0, m - 0.018f, y, arm.Along1, m + 0.018f, y + 0.035f, Metal, outline: false);
+            // Bars on a fixed world grid so they line up from tile to tile; skip the ones hidden in the post.
+            const float spacing = 0.1f;
+            for (float s = MathF.Ceiling(arm.Along0 / spacing) * spacing + 0.05f; s < arm.Along1; s += spacing)
+            {
+                float center = arm.AlongX ? tx + 0.5f : tz + 0.5f;
+                if (MathF.Abs(s - center) < 0.07f) continue;
+                arm.Box(Static, s - 0.011f, m - 0.011f, 0f, s + 0.011f, m + 0.011f, MetalHeight, Metal, outline: false);
+                // Spear point: a small pyramid-ish cap made of a narrower box.
+                arm.Box(Static, s - 0.006f, m - 0.006f, MetalHeight, s + 0.006f, m + 0.006f, MetalHeight + 0.045f, MetalLight, outline: false);
+            }
+        }
+    }
+
+    private const float BrickHeight = 0.7f;
+    private static readonly Color BrickWall = new(146, 82, 84), BrickMortar = new(118, 70, 76), Coping = new(150, 146, 162);
+
+    /// <summary>Low brick wall: solid courses with mortar lines, a pale stone coping, and a taller pier at ends and corners.</summary>
+    private void BuildBrickWall(int tx, int tz)
+    {
+        const float half = 0.1f, cap = 0.04f;
+        bool w = _chunk.WallAt(tx - 1, tz) is World.Wall.Fence or World.Wall.Hedge, e = _chunk.WallAt(tx + 1, tz) is World.Wall.Fence or World.Wall.Hedge;
+        bool n = _chunk.WallAt(tx, tz - 1) is World.Wall.Fence or World.Wall.Hedge, s = _chunk.WallAt(tx, tz + 1) is World.Wall.Fence or World.Wall.Hedge;
+        bool straight = (w && e && !n && !s) || (n && s && !w && !e);
+        var c = new Vector3(tx + 0.5f, 0, tz + 0.5f);
+        if (!straight || (tx + tz) % 4 == 0)
+        {
+            // Pier.
+            const float p = 0.15f;
+            Static.Box(c - new Vector3(p, 0, p), c + new Vector3(p, BrickHeight + 0.1f, p), BrickWall);
+            Static.Box(c - new Vector3(p + 0.025f, -(BrickHeight + 0.1f), p + 0.025f), c + new Vector3(p + 0.025f, BrickHeight + 0.1f + cap, p + 0.025f), Coping);
+        }
+        else
+        {
+            Static.Box(c - new Vector3(half, 0, half), c + new Vector3(half, BrickHeight, half), BrickWall, outline: false);
+        }
+
+        bool first = true;
+        foreach (var box in _chunk.FenceBoxes(tx, tz))
+        {
+            if (first) { first = false; continue; }
+            var arm = FenceArm.Of(box).ToCenter(tx, tz);
+            float m = arm.Across;
+            arm.Box(Static, arm.Along0, m - half, 0f, arm.Along1, m + half, BrickHeight, BrickWall);
+            arm.Box(Static, arm.Along0, m - half - 0.02f, BrickHeight, arm.Along1, m + half + 0.02f, BrickHeight + cap, Coping);
+
+            // Mortar on both faces: a line per course and staggered joints between bricks, on a world grid so tiles match.
+            const float course = 0.1f, brick = 0.22f;
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float o = m + side * (half + 0.003f);
+                var normal = arm.Side * side;
+                void Face(float a0, float a1, float y0, float y1) =>
+                    Static.Quad(arm.P(a0, o, y0), arm.P(a1, o, y0), arm.P(a1, o, y1), arm.P(a0, o, y1), normal, BrickMortar);
+                int row = 0;
+                for (float y = course; y < BrickHeight - 0.01f; y += course, row++)
+                    Face(arm.Along0, arm.Along1, y - 0.006f, y + 0.006f);
+                row = 0;
+                for (float y = 0f; y < BrickHeight - 0.01f; y += course, row++)
+                {
+                    float offset = row % 2 == 0 ? 0f : brick / 2f;
+                    for (float a = MathF.Ceiling((arm.Along0 - offset) / brick) * brick + offset; a < arm.Along1 - 0.01f; a += brick)
+                        if (a > arm.Along0 + 0.01f)
+                            Face(a - 0.006f, a + 0.006f, y + 0.006f, MathF.Min(y + course, BrickHeight) - 0.006f);
+                }
+            }
+        }
+    }
+
+    private const float ChainHeight = 0.72f;
+    private static readonly Color Steel = new(138, 144, 162), Wire = new(112, 118, 138);
+
+    /// <summary>Chain-link: round-ish steel posts, a top rail, and a diamond mesh (two sets of thin diagonal strips, both sides).</summary>
+    private void BuildChainLink(int tx, int tz)
+    {
+        bool first = true;
+        foreach (var box in _chunk.FenceBoxes(tx, tz))
+        {
+            if (first)
+            {
+                first = false;
+                var c = new Vector3(tx + 0.5f, 0, tz + 0.5f);
+                Static.AddSmooth(_trunk, Matrix.CreateScale(0.03f, (ChainHeight + 0.06f) / 2f, 0.03f) * Matrix.CreateTranslation(c + new Vector3(0, (ChainHeight + 0.06f) / 2f, 0)), Steel);
+                Static.Ellipsoid(_smallSphere, c + new Vector3(0, ChainHeight + 0.06f, 0), new Vector3(0.035f, 0.02f, 0.035f), Steel);
+                continue;
+            }
+            var arm = FenceArm.Of(box).ToCenter(tx, tz);
+            float m = arm.Across;
+            arm.Box(Static, arm.Along0, m - 0.015f, ChainHeight - 0.03f, arm.Along1, m + 0.015f, ChainHeight, Steel, outline: false);
+
+            // Diagonal strips at ±45°, spaced on a world grid so the diamonds run on across tiles.
+            const float spacing = 0.08f, strip = 0.007f, top = ChainHeight - 0.03f;
+            for (int dir = -1; dir <= 1; dir += 2)
+            {
+                // Line: along = k + dir * y. Clip y to [0, top] and along to [Along0, Along1].
+                float kMin = dir > 0 ? arm.Along0 - top : arm.Along0, kMax = dir > 0 ? arm.Along1 : arm.Along1 + top;
+                for (float k = MathF.Ceiling(kMin / spacing) * spacing; k < kMax; k += spacing)
+                {
+                    float y0 = MathF.Max(0f, dir > 0 ? arm.Along0 - k : k - arm.Along1);
+                    float y1 = MathF.Min(top, dir > 0 ? arm.Along1 - k : k - arm.Along0);
+                    if (y1 - y0 < 0.01f) continue;
+                    float a0 = k + dir * y0, a1 = k + dir * y1;
+                    float l0 = Math.Clamp(a0 - strip, arm.Along0, arm.Along1), r0 = Math.Clamp(a0 + strip, arm.Along0, arm.Along1);
+                    float l1 = Math.Clamp(a1 - strip, arm.Along0, arm.Along1), r1 = Math.Clamp(a1 + strip, arm.Along0, arm.Along1);
+                    for (int side = -1; side <= 1; side += 2)
+                    {
+                        float o = m + side * 0.004f;
+                        Static.Quad(arm.P(l0, o, y0), arm.P(r0, o, y0), arm.P(r1, o, y1), arm.P(l1, o, y1), arm.Side * side, Wire);
+                    }
+                }
+            }
         }
     }
 
