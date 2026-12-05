@@ -118,7 +118,7 @@ public sealed class Doors : IDisposable
     /// <summary>The panel in local space: hinge at the origin, PanelWidth along +X, outside toward +Z.</summary>
     private static void BuildPanel(SceneMesh m, Color color, bool locked)
     {
-        const float t = 0.03f, split = 0.5f;
+        const float t = 0.03f, split = 0.58f;
         float top = Scenery.DoorHeight;
         m.Box(new Vector3(0.01f, 0f, -t), new Vector3(PanelWidth - 0.01f, top, t), color);
         // Two raised panels on each face, a knob on both sides.

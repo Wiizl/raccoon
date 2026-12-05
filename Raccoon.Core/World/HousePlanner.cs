@@ -64,8 +64,8 @@ internal sealed class HousePlanner
 
     private static readonly (int Dx, int Dz)[] Steps = { (0, -1), (1, 0), (0, 1), (-1, 0) };
 
-    /// <summary>Smallest lot that fits a house: 2 tiles of yard on each side of an 8-tile main block.</summary>
-    public const int MinLotWidth = 12;
+    /// <summary>Smallest lot that fits a house: 2 tiles of yard on each side of a 9-tile main block.</summary>
+    public const int MinLotWidth = 13;
 
     /// <summary>
     /// Plans a house whose front wall is on lot row <paramref name="frontRow"/>. Returns null if this roll could not make
@@ -88,20 +88,21 @@ internal sealed class HousePlanner
         // ---- Footprint: main block and wings ----
         int available = lotWidth - 4; // 2 tiles of yard on each side
         bool garage = rng.Chance(0.55f);
-        int garageWidth = rng.Between(5, 6);
+        // Sizes in tiles are about 15% up on the first planner, so rooms leave the indoor camera space behind the raccoon.
+        int garageWidth = rng.Between(6, 7);
         bool sideRoom = rng.Chance(0.35f);
-        int sideWidth = rng.Between(4, 5);
+        int sideWidth = rng.Between(5, 6);
         var sideType = rng.Chance(0.6f) ? RoomType.Bedroom : RoomType.Storage;
         bool backWing = rng.Chance(0.5f);
-        int backWidth = rng.Between(4, 6), backDepth = rng.Between(4, 5);
+        int backWidth = rng.Between(5, 7), backDepth = rng.Between(5, 6);
         var backType = rng.Chance(0.5f) ? RoomType.Bedroom : RoomType.Storage;
-        int mainWidth = rng.Between(8, 11);
-        int mainDepth = rng.Between(7, 9);
+        int mainWidth = rng.Between(9, 13);
+        int mainDepth = rng.Between(8, 10);
         bool garageLeft = rng.Chance(0.5f);
 
         while (mainWidth + (garage ? garageWidth : 0) + (sideRoom ? sideWidth : 0) > available)
         {
-            if (mainWidth > 8) mainWidth--;
+            if (mainWidth > 9) mainWidth--;
             else if (sideRoom) sideRoom = false;
             else if (garage) garage = false;
             else break;
@@ -113,9 +114,9 @@ internal sealed class HousePlanner
         int mainZ1 = frontRow, mainZ0 = frontRow - mainDepth + 1;
 
         TileRect? garageRect = null, sideRect = null;
-        TileRect MakeGarage(int gx) => new(gx, mainZ1 - Math.Min(rng.Between(6, 7), mainDepth) + 1, gx + garageWidth - 1, mainZ1);
+        TileRect MakeGarage(int gx) => new(gx, mainZ1 - Math.Min(rng.Between(7, 8), mainDepth) + 1, gx + garageWidth - 1, mainZ1);
         // Side rooms line up with the back of the main block and stop short of its front: an L shape.
-        TileRect MakeSide(int sx) => new(sx, mainZ0, sx + sideWidth - 1, mainZ0 + rng.Between(3, mainDepth - 3) - 1);
+        TileRect MakeSide(int sx) => new(sx, mainZ0, sx + sideWidth - 1, mainZ0 + rng.Between(4, mainDepth - 3) - 1);
 
         // Left wing, main block, right wing. With both side wings, they go on opposite sides.
         bool sideLeft = garage ? !garageLeft : rng.Chance(0.5f);
@@ -139,11 +140,11 @@ internal sealed class HousePlanner
         plan.Wings.Add(main);
 
         // ---- Rooms of the main block ----
-        int frontDepth = rng.Between(3, mainDepth - 3);
+        int frontDepth = rng.Between(4, mainDepth - 4);
         int frontZ0 = mainZ1 - frontDepth + 1;
         int backZ1 = frontZ0 - 1;
 
-        int kitchenWidth = mainWidth >= 9 ? rng.Between(3, 5) : rng.Between(3, 4);
+        int kitchenWidth = mainWidth >= 11 ? rng.Between(4, 6) : rng.Between(4, 5);
         bool kitchenLeft = rng.Chance(0.5f);
         if (kitchenLeft)
         {
@@ -157,12 +158,12 @@ internal sealed class HousePlanner
         }
 
         // Back row: a bathroom and one or two bedrooms, in random order.
-        int bathWidth = 3;
+        int bathWidth = 4;
         int rest = mainWidth - bathWidth;
         var segments = new List<(RoomType Type, int Width)> { (RoomType.Bathroom, bathWidth) };
-        if (rest >= 6 && rng.Chance(0.5f))
+        if (rest >= 8 && rng.Chance(0.5f))
         {
-            int a = rng.Between(3, rest - 3);
+            int a = rng.Between(4, rest - 4);
             segments.Add((RoomType.Bedroom, a));
             segments.Add((RoomType.Bedroom, rest - a));
         }

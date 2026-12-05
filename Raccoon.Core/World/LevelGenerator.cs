@@ -15,9 +15,10 @@ namespace Raccoon.World;
 /// </summary>
 public static class LevelGenerator
 {
-    public const int LotDepth = 27;
-    public const int FrontYard = 5;
-    public const int MinLotWidth = 16, MaxLotWidth = 20;
+    // Lots grew 15% with the houses on them.
+    public const int LotDepth = 31;
+    public const int FrontYard = 6;
+    public const int MinLotWidth = 18, MaxLotWidth = 23;
     private const int Margin = 2; // grass strip at the west and east ends of the street
     /// <summary>Share of houses with a (cosmetic) second storey on the main wing.</summary>
     private const float UpperFloorChance = 0.35f;

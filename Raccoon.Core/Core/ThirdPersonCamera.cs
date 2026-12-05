@@ -17,8 +17,8 @@ public sealed class ThirdPersonCamera
 
     // Indoors the walls stay solid, so the camera keeps inside the raccoon's room and looks down from above the wall tops:
     // shorter, higher and steeper, aimed at the raccoon itself. In a small room it ends up nearly overhead.
-    public const float IndoorDistance = 2.2f;
-    public const float IndoorHeight = 2.55f;
+    public const float IndoorDistance = 2.6f;
+    public const float IndoorHeight = 2.8f;
     private const float IndoorLookHeight = 0.3f, IndoorLookAhead = 0.45f;
 
     /// <summary>Direction the camera faces on the ground plane, same convention as the raccoon's yaw (0 = south, π/2 = east).</summary>

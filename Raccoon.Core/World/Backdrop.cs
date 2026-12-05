@@ -15,7 +15,7 @@ public sealed class Backdrop : IDisposable
     /// <summary>How far the backdrop reaches past the map edge, in tiles (the fog ends at 30).</summary>
     public const int Reach = 34;
 
-    private const float WallHeight = 1.55f;
+    private const float WallHeight = 1.78f, StoreyHeight = 1.5f; // same as Scenery
     private static readonly Color[] Walls = { new(146, 112, 100), new(150, 84, 86), new(128, 132, 148), new(178, 162, 178) };
     private static readonly (Color Roof, Color Ridge)[] Roofs =
     {
@@ -146,13 +146,13 @@ public sealed class Backdrop : IDisposable
         var (roof, ridge) = Roofs[rng.Range(0, Roofs.Length)];
         float x1 = x + width, z1 = z + depth;
         int storeys = rng.Chance(0.35f) ? 2 : 1;
-        float height = WallHeight + (storeys - 1) * 1.3f;
+        float height = WallHeight + (storeys - 1) * StoreyHeight;
         m.Box(new Vector3(x, 0, z), new Vector3(x1, height, z1), wall);
         // Windows on the long walls, some lit.
         for (int s = 0; s < storeys; s++)
             foreach (float wz in new[] { z - 0.02f, z1 - 0.02f })
                 for (float wx = x + 1.2f; wx < x1 - 1f; wx += 2f)
-                    m.Box(new Vector3(wx, 0.72f + s * 1.3f, wz), new Vector3(wx + 0.6f, 1.22f + s * 1.3f, wz + 0.04f), rng.Chance(0.3f) ? WindowLit : WindowDark, outline: false, lit: false);
+                    m.Box(new Vector3(wx, 0.83f + s * StoreyHeight, wz), new Vector3(wx + 0.64f, 1.41f + s * StoreyHeight, wz + 0.04f), rng.Chance(0.3f) ? WindowLit : WindowDark, outline: false, lit: false);
         m.GableRoof(x - 0.2f, x1 + 0.2f, z - 0.2f, z1 + 0.2f, height - 0.05f, height + 0.34f + 0.11f * depth, roof, wall, ridge);
         _ = facingSouth;
     }
