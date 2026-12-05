@@ -46,7 +46,7 @@ public class RaccoonGame : Game
     private readonly GraphicsDeviceManager _graphics;
     private BasicEffect _effect = null!;
     private SpriteBatch _spriteBatch = null!;
-    private Texture2D _circle = null!, _arrow = null!, _padlock = null!;
+    private Texture2D _circle = null!, _arrow = null!, _padlock = null!, _bolt = null!;
     private NightSky _sky = null!;
     private SplashScreen? _splash;
 
@@ -58,6 +58,7 @@ public class RaccoonGame : Game
     private Backdrop? _backdrop;
     private CharacterRenderer? _characters;
     private Doors? _doors;
+    private FuseBoxes? _fuseBoxes;
     private LightPools? _lights;
     /// <summary>0 outdoors, 1 inside a house, eased so stepping through a door darkens the raccoon smoothly.</summary>
     private float _indoors;
@@ -152,6 +153,7 @@ public class RaccoonGame : Game
         _circle = MakeCircleTexture(GraphicsDevice, 128);
         _arrow = MakeArrowTexture(GraphicsDevice, 64);
         _padlock = MakePadlockTexture(GraphicsDevice, 64);
+        _bolt = MakeBoltTexture(GraphicsDevice, 64);
         _sky = new NightSky(GraphicsDevice, _circle);
         if (ShowSplash) _splash = new SplashScreen(GraphicsDevice);
 
@@ -191,6 +193,13 @@ public class RaccoonGame : Game
                 ? new Vector2(door.Out.X, door.Out.Y) : Vector2.Zero;
             _controls.Script = t => (t < 2.2f ? away : Vector2.Zero, false);
         }
+        else if (PreviewPose == "fusebox")
+        {
+            // Walk up to a fuse box (spawned in front of it, see LoadLevel), then hold the context button until the wires are cut.
+            var toWall = _fuseBoxes!.All.OrderBy(b => b.WallCenter.X).FirstOrDefault() is { } box ? new Vector2(-box.Out.X, -box.Out.Y) : Vector2.Zero;
+            _controls.Script = t => (t < 0.35f ? toWall : Vector2.Zero, false);
+            _controls.ContextScript = t => t > 0.8f;
+        }
         else if (PreviewPose == "west")
         {
             // Turn to face the west end of the street (the road barriers and the backdrop past the map edge).
@@ -210,7 +219,7 @@ public class RaccoonGame : Game
         _sky.SetMoon(GraphicsDevice, new Rng(_level.Seed, StableHash.Of("moon")));
         Console.WriteLine($"Raccoon: {_sky.MoonPhaseName} ({_sky.MoonPhase:0.00})");
         Console.WriteLine("Raccoon: houses " + string.Join(", ", _chunk.Houses.Select(h =>
-            $"{h.Id}{(h.UpperFloor ? " two-storey" : "")}{(h.LockedUp ? " locked-up" : "")}")));
+            $"{h.Id}{(h.UpperFloor ? " two-storey" : "")}{(h.LockedUp ? " locked-up" : "")}{(h.FuseBox != null ? " fuse-box" : "")}")));
 
         _streamer?.Dispose();
         _streamer = new WorldStreamer(_chunk);
@@ -220,6 +229,10 @@ public class RaccoonGame : Game
         _doors?.Dispose();
         _doors = new Doors(_chunk);
         _doors.Upload(GraphicsDevice);
+        _fuseBoxes?.Dispose();
+        _fuseBoxes = new FuseBoxes(_chunk, _noise);
+        _fuseBoxes.Upload(GraphicsDevice);
+        _fuseBoxes.WiresCut += box => Console.WriteLine($"Raccoon: cut the wires of house {box.HouseId}: power is out");
         _lights!.Lights.Clear();
         foreach (var lamp in _chunk.StreetLamps)
             _lights.Lights.Add(new PointLight
@@ -236,6 +249,8 @@ public class RaccoonGame : Game
         if (PreviewPose is "door" or "locked" && _doors.All.Where(d => d.Locked == (PreviewPose == "locked") && d.Out.Y != 0)
                 .OrderByDescending(d => _chunk.GetHouse(d.HouseId)!.LockedUp).ThenBy(d => d.Center.X).FirstOrDefault() is { } door)
             spawn = door.Center + new Vector2(door.Out.X, door.Out.Y) * 1.6f;
+        if (PreviewPose == "fusebox" && _fuseBoxes.All.OrderBy(b => b.WallCenter.X).FirstOrDefault() is { } fuse)
+            spawn = fuse.Front + new Vector2(fuse.Out.X, fuse.Out.Y) * 0.6f;
         if (PreviewPose == "leave" && _doors.All.Where(d => !d.Locked && d.Out.Y != 0).OrderBy(d => d.Center.X).FirstOrDefault() is { } exit)
             spawn = exit.Center - new Vector2(exit.Out.X, exit.Out.Y) * 0.5f;
         _raccoon = new RaccoonController(_chunk, spawn, _noise);
@@ -311,10 +326,13 @@ public class RaccoonGame : Game
         }
 
         var vp = GraphicsDevice.Viewport;
+        _controls.ContextAvailable = _fuseBoxes?.InReach != null;
         _controls.Update(dt, vp.Width, vp.Height);
         // Up on the pad means "away from the camera".
         var move = _controls.DirectionIsWorld ? _controls.Direction : _camera.PadToWorld(_controls.Direction);
         _noise.Update(dt);
+        _fuseBoxes?.Update(_raccoon.Position, _controls.ContextHeld, dt);
+        if (_fuseBoxes is { Working: true }) move = Vector2.Zero; // hold still while cutting
         _raccoon.Update(dt, move, _controls.Sneaking, _controls.Sprinting);
         _doors?.Update(_raccoon.Position, move, dt);
         _raccoonModel.Update(dt, _raccoon);
@@ -371,6 +389,7 @@ public class RaccoonGame : Game
         _backdrop?.Draw(device, _effect);
         foreach (var sector in _streamer.Visible) sector.Static.Draw(device, _effect);
         _doors?.Draw(device, _effect, _raccoon.Position, HouseAlpha);
+        _fuseBoxes?.Draw(device, _effect, _raccoon.Position);
         var eye = Matrix.Invert(_effect.View).Translation;
         _lights?.Prepare(_effect.View, _effect.Projection, eye, _effect.FogEnabled ? _effect.FogStart : 1e3f, _effect.FogEnabled ? _effect.FogEnd : 2e3f);
         _lights?.DrawPools(device);
@@ -614,6 +633,26 @@ public class RaccoonGame : Game
         foreach (float dy in new[] { -0.22f, 0.16f })
             _spriteBatch.Draw(_arrow, sp + new Vector2(0, br * dy), null, arrows, 0f, new Vector2(_arrow.Width / 2f), br * 0.62f / _arrow.Width, SpriteEffects.None, 0f);
 
+        // Context button: only while the raccoon is at something it can work on (a fuse box: a lightning bolt), with a
+        // ring of dots filling up while it is held.
+        if (_controls.ContextAvailable && _fuseBoxes != null)
+        {
+            var cc = _controls.ContextCenter;
+            bool held = _controls.ContextHeld;
+            var amber = new Color(250, 214, 100);
+            DrawCircle(cc, br * 1.1f, held ? amber * 0.5f : Color.Black * 0.25f);
+            DrawCircle(cc, br, held ? amber * 0.9f : Color.White * 0.2f);
+            _spriteBatch.Draw(_bolt, cc, null, held ? new Color(70, 50, 20) : Color.White * 0.85f, 0f,
+                new Vector2(_bolt.Width / 2f), br * 1.2f / _bolt.Width, SpriteEffects.None, 0f);
+            const int dots = 24;
+            int lit = (int)MathF.Round(_fuseBoxes.Progress * dots);
+            for (int i = 0; i < lit; i++)
+            {
+                float a = MathHelper.TwoPi * i / dots;
+                DrawCircle(cc + new Vector2(MathF.Sin(a), -MathF.Cos(a)) * br * 1.28f, br * 0.09f, amber);
+            }
+        }
+
         _spriteBatch.End();
     }
 
@@ -631,6 +670,38 @@ public class RaccoonGame : Game
             float half = v * 0.5f;                                      // triangle half width at this row
             float edge = MathF.Min(half - MathF.Abs(u), MathF.Min(v, 1f - v)) * size;
             data[y * size + x] = Color.White * Math.Clamp(edge, 0f, 1f);
+        }
+        var tex = new Texture2D(device, size, size);
+        tex.SetData(data);
+        return tex;
+    }
+
+    /// <summary>A lightning bolt icon (white, anti-aliased), for the context button at a fuse box.</summary>
+    private static Texture2D MakeBoltTexture(GraphicsDevice device, int size)
+    {
+        Vector2[] bolt =
+        {
+            new(0.60f, 0.06f), new(0.24f, 0.56f), new(0.48f, 0.56f), new(0.38f, 0.94f),
+            new(0.78f, 0.42f), new(0.54f, 0.42f), new(0.70f, 0.06f),
+        };
+        static bool InPolygon(Vector2[] poly, Vector2 p)
+        {
+            bool inside = false;
+            for (int i = 0, j = poly.Length - 1; i < poly.Length; j = i++)
+                if ((poly[i].Y > p.Y) != (poly[j].Y > p.Y) &&
+                    p.X < (poly[j].X - poly[i].X) * (p.Y - poly[i].Y) / (poly[j].Y - poly[i].Y) + poly[i].X)
+                    inside = !inside;
+            return inside;
+        }
+        var data = new Color[size * size];
+        for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++)
+        {
+            int hits = 0;
+            for (int sy = 0; sy < 4; sy++)
+            for (int sx = 0; sx < 4; sx++)
+                if (InPolygon(bolt, new Vector2((x + (sx + 0.5f) / 4f) / size, (y + (sy + 0.5f) / 4f) / size))) hits++;
+            data[y * size + x] = Color.White * (hits / 16f);
         }
         var tex = new Texture2D(device, size, size);
         tex.SetData(data);
@@ -710,7 +781,9 @@ public class RaccoonGame : Game
         _streamer?.Dispose();
         _backdrop?.Dispose();
         _doors?.Dispose();
+        _fuseBoxes?.Dispose();
         _padlock?.Dispose();
+        _bolt?.Dispose();
         _raccoonModel?.Dispose();
         _npc?.Dispose();
         _characters?.Dispose();

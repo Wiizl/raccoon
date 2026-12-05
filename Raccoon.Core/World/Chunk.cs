@@ -88,6 +88,13 @@ public sealed class House
     /// the ground floor grid. Garage and side wings stay single storey, which gives the street varied rooflines.
     /// </summary>
     public bool UpperFloor { get; init; }
+    /// <summary>Electrical box on the back wall, if the house has one (<see cref="FuseBoxPlacer"/>).</summary>
+    public FuseBox? FuseBox { get; internal set; }
+    /// <summary>
+    /// The raccoon cut the wires of this house's fuse box tonight.
+    /// TODO(lights): while this is set the owner can't switch on any lights (porch light, rooms, lit windows).
+    /// </summary>
+    public bool PowerCut => FuseBox is { Cut: true };
     public TileRect Bounds => Wings.Aggregate((a, b) => a.Union(b));
 }
 

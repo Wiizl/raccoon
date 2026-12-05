@@ -10,9 +10,10 @@ namespace Raccoon.Core.Input;
 /// <item>Movement pad (bottom left): any push moves the raccoon at full speed in that direction.</item>
 /// <item>Sneak button (bottom right): tap to toggle sneaking, which is slower and much quieter.</item>
 /// <item>Sprint button (left of it): hold to sprint, which is faster and much louder.</item>
+/// <item>Context button (above Sneak): only there when the raccoon can work on something next to it (a fuse box); hold it.</item>
 /// <item>Dragging anywhere else on the right half turns the camera.</item>
 /// </list>
-/// On desktop the mouse acts as a finger; WASD / arrows move, Space toggles sneak (or hold Ctrl), hold Shift to sprint, Q / R turn the camera.
+/// On desktop the mouse acts as a finger; WASD / arrows move, Space toggles sneak (or hold Ctrl), hold Shift to sprint, hold E for the context button, Q / R turn the camera.
 /// </summary>
 public sealed class TouchControls
 {
@@ -34,6 +35,14 @@ public sealed class TouchControls
     public Vector2 ButtonCenter { get; private set; }
     public float ButtonRadius { get; private set; }
     public Vector2 SprintCenter { get; private set; }
+    /// <summary>
+    /// Show the context button (set by the game each frame: the raccoon is next to something it can work on).
+    /// It only takes touches while shown.
+    /// </summary>
+    public bool ContextAvailable { get; set; }
+    /// <summary>The context button (or E on a keyboard) is held down.</summary>
+    public bool ContextHeld => _contextTouch != -1 || _eHeld || _scriptContext;
+    public Vector2 ContextCenter { get; private set; }
 
     /// <summary>Optional scripted input for automated captures: time → (direction in world X/Z, sneak).</summary>
     public Func<float, (Vector2 worldDirection, bool sneak)>? Script { get; set; }
@@ -41,10 +50,12 @@ public sealed class TouchControls
     public bool DirectionIsWorld => Script != null;
     /// <summary>Optional scripted sprint for automated captures: time → sprint held.</summary>
     public Func<float, bool>? SprintScript { get; set; }
+    /// <summary>Optional scripted context button for automated captures: time → held.</summary>
+    public Func<float, bool>? ContextScript { get; set; }
 
-    private int _padTouch = -1, _buttonTouch = -1, _sprintTouch = -1, _lookTouch = -1;
+    private int _padTouch = -1, _buttonTouch = -1, _sprintTouch = -1, _contextTouch = -1, _lookTouch = -1;
     private Vector2 _lastLook;
-    private bool _sneakToggle, _shiftHeld, _ctrlHeld, _scriptSprint;
+    private bool _sneakToggle, _shiftHeld, _ctrlHeld, _scriptSprint, _eHeld, _scriptContext;
     private KeyboardState _prevKeys;
     private float _time;
 
@@ -58,8 +69,11 @@ public sealed class TouchControls
         ButtonCenter = new Vector2(screenWidth - ButtonRadius * 1.5f, screenHeight - ButtonRadius * 2.4f);
         // Sprint sits left of Sneak and a little lower, in easy reach of the same thumb.
         SprintCenter = ButtonCenter + new Vector2(-ButtonRadius * 2.4f, ButtonRadius * 0.9f);
+        // The context button sits above Sneak, where the thumb reaches by sliding up.
+        ContextCenter = ButtonCenter + new Vector2(-ButtonRadius * 0.6f, -ButtonRadius * 2.5f);
         LookDelta = 0f;
         _scriptSprint = SprintScript?.Invoke(_time) ?? false;
+        _scriptContext = ContextScript?.Invoke(_time) ?? false;
 
         if (Script != null)
         {
@@ -79,6 +93,7 @@ public sealed class TouchControls
             {
                 // The pad and button grab touches that land near them (generous, thumbs are imprecise).
                 if (_padTouch == -1 && Vector2.Distance(t.Position, PadCenter) < PadRadius * 1.7f) _padTouch = t.Id;
+                else if (ContextAvailable && _contextTouch == -1 && Vector2.Distance(t.Position, ContextCenter) < ButtonRadius * 1.25f) _contextTouch = t.Id;
                 else if (_buttonTouch == -1 && Vector2.Distance(t.Position, ButtonCenter) < ButtonRadius * 1.4f)
                 {
                     _buttonTouch = t.Id;
@@ -96,6 +111,10 @@ public sealed class TouchControls
             else if (t.Id == _buttonTouch)
             {
                 if (!down) _buttonTouch = -1;
+            }
+            else if (t.Id == _contextTouch)
+            {
+                if (!down) _contextTouch = -1; // held while working, like Sprint
             }
             else if (t.Id == _sprintTouch)
             {
@@ -115,6 +134,7 @@ public sealed class TouchControls
         if (!Contains(touches, _padTouch)) _padTouch = -1;
         if (!Contains(touches, _buttonTouch)) _buttonTouch = -1;
         if (!Contains(touches, _sprintTouch)) _sprintTouch = -1;
+        if (!Contains(touches, _contextTouch)) _contextTouch = -1;
         if (!Contains(touches, _lookTouch)) _lookTouch = -1;
 
         var keys = Keyboard.GetState();
@@ -139,6 +159,7 @@ public sealed class TouchControls
         if (keys.IsKeyDown(Keys.Space) && _prevKeys.IsKeyUp(Keys.Space)) _sneakToggle = !_sneakToggle;
         _shiftHeld = keys.IsKeyDown(Keys.LeftShift) || keys.IsKeyDown(Keys.RightShift);
         _ctrlHeld = keys.IsKeyDown(Keys.LeftControl) || keys.IsKeyDown(Keys.RightControl);
+        _eHeld = keys.IsKeyDown(Keys.E);
         if (keys.IsKeyDown(Keys.Q)) LookDelta -= 2.2f * dt;
         if (keys.IsKeyDown(Keys.R)) LookDelta += 2.2f * dt;
         _prevKeys = keys;

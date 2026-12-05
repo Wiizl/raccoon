@@ -3,7 +3,7 @@
 //   --capture-frame <n>   which frame to capture (default 260)
 //   --demo                drive the raccoon with a scripted stick instead of real input
 //   --preview <degrees>   close-up camera on the raccoon from this angle (0 = in front, 90 = its left side)
-//   --pose idle|sneak|run hold a pose for the preview (sneak and run move the raccoon east); leave walks out of a front door (camera vs. houses)
+//   --pose idle|sneak|run hold a pose for the preview (sneak and run move the raccoon east); leave walks out of a front door (camera vs. houses); fusebox walks up to a fuse box and cuts its wires
 //   --level <n>           start on level n (default 1); [ and ] switch levels while playing
 //   --house <n>           start inside house n, behind its front door
 //   --overview            camera high above the whole level; --plan does the same with roofs hidden (floor plans)

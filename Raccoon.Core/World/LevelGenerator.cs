@@ -139,6 +139,9 @@ public static class LevelGenerator
             for (int z = 1; z < LotDepth - FrontYard - 1; z++)
                 last.Set(chunk, 0, z, (c, x, zz) => c.SetWall(x, zz, Wall.Fence));
         }
+
+        // Fuse boxes on some back walls, once the yards are done (own fork: the layout above doesn't change).
+        FuseBoxPlacer.Place(chunk, rng.Fork("fuse-boxes"));
         return chunk;
     }
 
