@@ -11,7 +11,7 @@ except rigged characters, which are GLB files made by scripts in [tools/blender]
 A placeholder animal control worker stands near the start to show the GLB path.
 
 ![Third-person view on the street: brick, concrete and plank houses](docs/screenshot-front-yard.png)
-![Inside a house: roof and upper walls fade so the rooms show](docs/screenshot-roof-fade.png)
+![Inside a house: the roof fades but the walls stay, so you explore room by room](docs/screenshot-indoors.png)
 ![Level 15 from above with roofs hidden (--plan): L, T and U shaped houses with their rooms and furniture](docs/screenshot-level-plan.png)
 
 ## Projects
@@ -67,7 +67,7 @@ Folders follow the modules in the design doc.
 * `World/HousePlanner.cs` — one single-floor house per lot: main block (living room, kitchen, bathroom, one or two bedrooms) plus optional garage with driveway, side room and back wing (L, T and U shapes), doorways between rooms, front and back door (one may be locked), furniture that never blocks a room, and a wall material (planks, brick, concrete, stucco).
 * `World/Chunk.cs` — the level as gameplay sees it: tile layers, walls and doors on tile edges, houses and rooms, and collision queries (boxes per tile).
 * `World/Scenery.cs` — turns one area of the level into simple shapes (lawn, paths, driveways, road and curb, hedges, fences (wood, metal bars, brick wall, chain-link), trees, bushes, flowers, floors per room type, walls with material detail, doors, windows, porch lights, furniture, a gable roof per house wing).
-  House tops and tree crowns are separate meshes that fade out while they stand between the camera and the raccoon, so the rooms show when it walks inside.
+  Roofs and tree crowns are separate meshes that fade out while they stand between the camera and the raccoon. Walls are always solid; indoors `Rendering/RoomLids.cs` keeps every room but the raccoon's own dark, and the camera stays inside that room, so a house is explored room by room.
 * `World/WorldStreamer.cs` — loads the scenery of 16×16-tile sectors near the raccoon on a worker thread and frees far ones; `IsActive` is there for NPCs to sleep when far away.
 * `World/Doors.cs` — outer doors as moving panels: swing open when walked into, rattle and show a padlock when locked.
 * `World/Backdrop.cs` — scenery past the map edge (the street running on to road barriers, more houses and trees), looks only.

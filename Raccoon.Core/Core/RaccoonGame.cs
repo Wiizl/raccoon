@@ -58,6 +58,7 @@ public class RaccoonGame : Game
     private Backdrop? _backdrop;
     private CharacterRenderer? _characters;
     private Doors? _doors;
+    private RoomLids? _lids;
     private FuseBoxes? _fuseBoxes;
     private LightPools? _lights;
     /// <summary>0 outdoors, 1 inside a house, eased so stepping through a door darkens the raccoon smoothly.</summary>
@@ -228,6 +229,7 @@ public class RaccoonGame : Game
         _backdrop.Upload(GraphicsDevice);
         _doors?.Dispose();
         _doors = new Doors(_chunk);
+        _lids = new RoomLids(_chunk);
         _doors.Upload(GraphicsDevice);
         _fuseBoxes?.Dispose();
         _fuseBoxes = new FuseBoxes(_chunk, _noise);
@@ -255,16 +257,17 @@ public class RaccoonGame : Game
             spawn = exit.Center - new Vector2(exit.Out.X, exit.Out.Y) * 0.5f;
         _raccoon = new RaccoonController(_chunk, spawn, _noise);
         PlaceTestNpc(spawn);
-        // The camera stays out of houses the raccoon isn't in (with a margin for the walls and roof overhang).
+        // Outdoors the camera stays out of houses (with a margin for the walls and roof overhang). Indoors it stays inside
+        // the raccoon's room, clear of its walls: walls are solid, so beyond them it would only see the back of a wall.
         _camera.Blocks = p =>
         {
             var at = _raccoon.Position;
-            int own = _chunk.HouseAt((int)MathF.Floor(at.X), (int)MathF.Floor(at.Y));
-            const float m = 0.4f;
+            var room = _lids!.RoomAt((int)MathF.Floor(at.X), (int)MathF.Floor(at.Y));
+            float m = room.House == 0 ? 0.4f : 0.3f;
             for (int i = 0; i < 4; i++)
             {
-                int h = _chunk.HouseAt((int)MathF.Floor(p.X + ((i & 1) == 0 ? -m : m)), (int)MathF.Floor(p.Y + (i < 2 ? -m : m)));
-                if (h != 0 && h != own) return true;
+                int x = (int)MathF.Floor(p.X + ((i & 1) == 0 ? -m : m)), z = (int)MathF.Floor(p.Y + (i < 2 ? -m : m));
+                if (room.House == 0 ? _chunk.HouseAt(x, z) != 0 : _lids.RoomAt(x, z) != room) return true;
             }
             return false;
         };
@@ -339,6 +342,8 @@ public class RaccoonGame : Game
         _npc?.Update(dt);
         bool inside = _chunk.HouseAt((int)MathF.Floor(_raccoon.Position.X), (int)MathF.Floor(_raccoon.Position.Y)) != 0;
         _indoors += ((inside ? 1f : 0f) - _indoors) * (1f - MathF.Exp(-6f * dt));
+        _lids?.Update(_raccoon.Position, dt);
+        _camera.Indoors = _indoors;
 
         float moving = Math.Clamp(_raccoon.Velocity.Length() / RaccoonController.RunSpeed, 0f, 1f);
         _camera.Update(_raccoon.Position, _raccoon.GroundY, _raccoon.Yaw, moving, _controls.LookDelta, dt);
@@ -388,7 +393,7 @@ public class RaccoonGame : Game
         DrawSkirt(device);
         _backdrop?.Draw(device, _effect);
         foreach (var sector in _streamer.Visible) sector.Static.Draw(device, _effect);
-        _doors?.Draw(device, _effect, _raccoon.Position, HouseAlpha);
+        _doors?.Draw(device, _effect, _raccoon.Position);
         _fuseBoxes?.Draw(device, _effect, _raccoon.Position);
         var eye = Matrix.Invert(_effect.View).Translation;
         _lights?.Prepare(_effect.View, _effect.Projection, eye, _effect.FogEnabled ? _effect.FogStart : 1e3f, _effect.FogEnabled ? _effect.FogEnd : 2e3f);
@@ -459,9 +464,11 @@ public class RaccoonGame : Game
                 }
             }
 
+        // Rooms under a see-through roof stay dark, except the one the raccoon is in.
+        if (!Overview) _lids?.Draw(device, _effect, SeeThroughHouses());
+
         _seeThrough.Sort((a, b) => b.Distance.CompareTo(a.Distance));
         device.DepthStencilState = DepthStencilState.DepthRead;
-        _doors?.DrawFaded(device, _effect, _raccoon.Position, HouseAlpha);
         foreach (var (_, group) in _seeThrough) group.Mesh.Draw(device, _effect, group.Alpha);
         device.DepthStencilState = DepthStencilState.Default;
     }
@@ -557,7 +564,11 @@ public class RaccoonGame : Game
     }
 
     /// <summary>Opacity of a house's roof and upper walls right now (1 when solid, or when its sector is not loaded).</summary>
-    private float HouseAlpha(int houseId) => Overview || !_houseAlpha.TryGetValue(houseId, out float a) ? 1f : a;
+    private IEnumerable<int> SeeThroughHouses()
+    {
+        foreach (var (id, alpha) in _houseAlpha)
+            if (alpha <= 0.99f) yield return id;
+    }
 
     /// <summary>The padlock that pops up over a locked door (or garage door) the raccoon pushes against.</summary>
     private void DrawPadlock()

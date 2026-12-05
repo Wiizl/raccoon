@@ -7,8 +7,9 @@ namespace Raccoon.World;
 /// <summary>
 /// Builds the 3D scenery for one rectangular area of a level (a streaming sector, see <see cref="WorldStreamer"/>) in the
 /// smooth low-poly, toon-shaded style: every tile maps to simple shapes made in code (ground quads, boxes, rounded bushes
-/// and trees, gable roofs), with dark outlines. Static scenery is one mesh. House tops (upper walls and roofs) and tree
-/// crowns are separate meshes so they can fade out while they stand between the camera and the raccoon.
+/// and trees, gable roofs), with dark outlines. Static scenery is one mesh, walls included: they are always solid, so a
+/// house is explored room by room. House tops (roofs and the cosmetic upper storey) and tree crowns are separate meshes
+/// so they can fade out while they stand between the camera and the raccoon.
 /// A house is built by the sector that holds the center of its footprint, so it is always one piece.
 /// Units are tiles: X east, Y up, Z south; the walking surface is y = 0.
 /// </summary>
@@ -18,7 +19,7 @@ public sealed class Scenery : IDisposable
     public const float RoadDepth = 0.06f;
 
     // Houses are about 12% larger than the first version, so the raccoon reads as a raccoon, not a person.
-    internal const float WallHeight = 1.55f, WallSplit = 0.5f, WallThickness = 0.12f;
+    internal const float WallHeight = 1.55f, WallThickness = 0.12f;
     internal const float DoorHeight = 1.04f, LintelY = 1.1f;
     private const float RoofOverhang = 0.2f;
     /// <summary>Height of a cosmetic upper storey (see <see cref="House.UpperFloor"/>).</summary>
@@ -623,7 +624,7 @@ public sealed class Scenery : IDisposable
 
     private void BuildHouse(House house)
     {
-        var top = new SceneMesh(); // upper walls and roofs: fades with the house
+        var top = new SceneMesh(); // roofs and the upper storey: fades with the house
         var wallColor = MaterialColor(house.Material);
         var b = house.Bounds;
 
@@ -644,7 +645,7 @@ public sealed class Scenery : IDisposable
                     _ => _chunk.EastEdge(x, z),
                 };
                 if (edge == Edge.None) continue;
-                BuildEdge(house, top, EdgeFrame.For(x, z, dx, dz), edge, outside, wallColor, Hash(x * 4 + dx + 2, z * 4 + dz + 2, 12), _chunk.RoomAt(x, z));
+                BuildEdge(house, EdgeFrame.For(x, z, dx, dz), edge, outside, wallColor, Hash(x * 4 + dx + 2, z * 4 + dz + 2, 12), _chunk.RoomAt(x, z));
             }
         }
 
@@ -698,9 +699,9 @@ public sealed class Scenery : IDisposable
 
     /// <summary>
     /// A wall, doorway or door on one tile edge. Outside walls are two layers: the house's material outside, paint inside.
-    /// The lower part is static; the upper part goes in <paramref name="top"/> and fades with the roof, so the rooms are visible.
+    /// Walls are static and full height: they never fade, so from inside only the raccoon's own room shows (see RoomLids).
     /// </summary>
-    private void BuildEdge(House house, SceneMesh top, EdgeFrame f, Edge edge, bool outside, Color wallColor, uint hash, RoomType room)
+    private void BuildEdge(House house, EdgeFrame f, Edge edge, bool outside, Color wallColor, uint hash, RoomType room)
     {
         const float t = WallThickness / 2f;
         void Layer(SceneMesh m, float s0, float s1, float y0, float y1)
@@ -714,18 +715,14 @@ public sealed class Scenery : IDisposable
             }
             else Box(m, f, s0, s1, -t, t, y0, y1, InteriorWall);
         }
-        void Solid(float s0, float s1, float y0, float y1)
-        {
-            Layer(Static, s0, s1, y0, MathF.Min(y1, WallSplit));
-            Layer(top, s0, s1, MathF.Max(y0, WallSplit), y1);
-        }
+        void Solid(float s0, float s1, float y0, float y1) => Layer(Static, s0, s1, y0, y1);
 
         switch (edge)
         {
             case Edge.Wall:
                 Solid(-t, 1f + t, 0f, WallHeight);
                 if (outside && room is not (RoomType.Garage or RoomType.Storage) && hash % 3 != 0)
-                    Window(top, f.P(0.5f, 0.97f, t), f.Out, lit: (hash >> 4) % 3 == 0);
+                    Window(Static, f.P(0.5f, 0.97f, t), f.Out, lit: (hash >> 4) % 3 == 0);
                 break;
 
             case Edge.Doorway:
@@ -743,18 +740,16 @@ public sealed class Scenery : IDisposable
                 if (outside)
                 {
                     // Porch light over the door, and a doormat.
-                    // Above the lintel, so it belongs to the fading top (it would hang in the air when the roof fades).
-                    Box(top, f, 0.45f, 0.55f, t, t + 0.07f, 1.15f, 1.23f, PorchLight, outline: false, lit: false);
+                    Box(Static, f, 0.45f, 0.55f, t, t + 0.07f, 1.15f, 1.23f, PorchLight, outline: false, lit: false);
                     Box(Static, f, 0.2f, 0.8f, t + 0.05f, t + 0.4f, 0f, 0.015f, new Color(96, 70, 80), outline: false);
                 }
                 break;
 
             case Edge.GarageDoor:
                 Solid(-t, 1f + t, LintelY, WallHeight);
-                Box(Static, f, -t, 1f + t, -0.03f, 0.03f, 0f, WallSplit, GarageDoorColor);
-                Box(top, f, -t, 1f + t, -0.03f, 0.03f, WallSplit, LintelY, GarageDoorColor);
+                Box(Static, f, -t, 1f + t, -0.03f, 0.03f, 0f, LintelY, GarageDoorColor);
                 for (float y = 0.2f; y < LintelY; y += 0.2f)
-                    FaceQuad(y < WallSplit ? Static : top, f, -t, 1f + t, y - 0.012f, y + 0.012f, 0.034f, GarageGroove);
+                    FaceQuad(Static, f, -t, 1f + t, y - 0.012f, y + 0.012f, 0.034f, GarageGroove);
                 break;
         }
     }

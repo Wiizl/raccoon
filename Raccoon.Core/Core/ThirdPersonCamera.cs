@@ -15,6 +15,12 @@ public sealed class ThirdPersonCamera
     private const float LookHeight = 0.55f;  // aim a little above the raccoon's back...
     private const float LookAhead = 1.2f;    // ...and a little ahead of it
 
+    // Indoors the walls stay solid, so the camera keeps inside the raccoon's room and looks down from above the wall tops:
+    // shorter, higher and steeper, aimed at the raccoon itself. In a small room it ends up nearly overhead.
+    public const float IndoorDistance = 2.2f;
+    public const float IndoorHeight = 2.55f;
+    private const float IndoorLookHeight = 0.3f, IndoorLookAhead = 0.45f;
+
     /// <summary>Direction the camera faces on the ground plane, same convention as the raccoon's yaw (0 = south, π/2 = east).</summary>
     public float Yaw { get; private set; }
     public Matrix View { get; private set; }
@@ -24,12 +30,19 @@ public sealed class ThirdPersonCamera
     private Vector3 _focus;
     private float _boom = 1f;
 
-    /// <summary>Shortest the boom gets, as a share of <see cref="Distance"/>, when a building is right behind the raccoon.</summary>
-    private const float MinBoom = 0.35f;
+    /// <summary>0 outdoors, 1 inside a house (eased by the game), blending between the outdoor and indoor framing.</summary>
+    public float Indoors { get; set; }
+    private float BoomLength => MathHelper.Lerp(Distance, IndoorDistance, Indoors);
 
     /// <summary>
-    /// True where the camera must not be (ground X, Z): inside a house the raccoon is not in. When a building is behind
-    /// the raccoon, the camera moves in closer instead of going inside it, so you can't peek into a house from outside.
+    /// Shortest the boom gets, as a share of its length, when something is right behind the raccoon. Outdoors it keeps
+    /// some distance; indoors it may go all the way in (the camera is then above the raccoon, looking down).
+    /// </summary>
+    private float MinBoom => MathHelper.Lerp(0.35f, 0f, Indoors);
+
+    /// <summary>
+    /// True where the camera must not be (ground X, Z): inside a house the raccoon is not in, and indoors, outside the
+    /// raccoon's room. The camera moves in closer instead, so you can't peek into a house or the next room.
     /// </summary>
     public Func<Vector2, bool>? Blocks { get; set; }
 
@@ -75,7 +88,7 @@ public sealed class ThirdPersonCamera
         var focus = new Vector2(_focus.X, _focus.Z);
         const float step = 0.04f;
         for (float s = step; s <= 1f + 1e-4f; s += step)
-            if (Blocks(focus - Forward * (Distance * s)))
+            if (Blocks(focus - Forward * (BoomLength * s)))
                 return MathF.Max(MinBoom, s - step);
         return 1f;
     }
@@ -83,9 +96,12 @@ public sealed class ThirdPersonCamera
     public void UpdateMatrices(float aspectRatio)
     {
         var fwd = new Vector3(Forward.X, 0f, Forward.Y);
-        // Closer in also means a bit lower, but not all the way: the view tilts down rather than dropping behind the raccoon.
-        Eye = _focus - fwd * (Distance * _boom) + Vector3.Up * (Height * (0.65f + 0.35f * _boom));
-        var lookAt = _focus + fwd * LookAhead + Vector3.Up * LookHeight;
+        // Outdoors, closer in also means a bit lower, but not all the way: the view tilts down rather than dropping behind
+        // the raccoon. Indoors the camera stays above the wall tops however close it gets.
+        float height = MathHelper.Lerp(Height * (0.65f + 0.35f * _boom), IndoorHeight, Indoors);
+        Eye = _focus - fwd * (BoomLength * _boom) + Vector3.Up * height;
+        var lookAt = _focus + fwd * MathHelper.Lerp(LookAhead, IndoorLookAhead, Indoors)
+                   + Vector3.Up * MathHelper.Lerp(LookHeight, IndoorLookHeight, Indoors);
         View = Matrix.CreateLookAt(Eye, lookAt, Vector3.Up);
         Projection = Matrix.CreatePerspectiveFieldOfView(MathHelper.ToRadians(FieldOfView), aspectRatio, 0.1f, 120f);
     }

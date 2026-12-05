@@ -10,8 +10,7 @@ namespace Raccoon.World;
 /// pushing against it (or against a garage door) shows a padlock above it: the way in needs lockpicks.
 /// <para>
 /// Doors are not part of the streamed scenery because they move. There are only two or three per house, so all of them
-/// stay loaded; only those near the raccoon are drawn. The panel's lower half is always solid like the lower walls, and
-/// its upper half fades with the house's roof so a closed door never hides the raccoon inside.
+/// stay loaded; only those near the raccoon are drawn. Panels are always solid, like the walls they sit in.
 /// </para>
 /// </summary>
 public sealed class Doors : IDisposable
@@ -42,7 +41,7 @@ public sealed class Doors : IDisposable
 
     private readonly Chunk _chunk;
     private readonly List<Door> _doors = new();
-    private readonly SceneMesh _lower = new(), _upper = new(), _lockedLower = new(), _lockedUpper = new();
+    private readonly SceneMesh _panel = new(), _lockedPanel = new();
     private float _time;
 
     public IReadOnlyList<Door> All => _doors;
@@ -68,8 +67,8 @@ public sealed class Doors : IDisposable
                 }
             }
         }
-        BuildPanel(_lower, _upper, Panel, locked: false);
-        BuildPanel(_lockedLower, _lockedUpper, PanelLocked, locked: true);
+        BuildPanel(_panel, Panel, locked: false);
+        BuildPanel(_lockedPanel, PanelLocked, locked: true);
     }
 
     private Edge Between(int x, int z, int dx, int dz) => (dx, dz) switch
@@ -116,29 +115,28 @@ public sealed class Doors : IDisposable
         };
     }
 
-    /// <summary>The panel in local space: hinge at the origin, PanelWidth along +X, outside toward +Z; split at the wall's fade height.</summary>
-    private static void BuildPanel(SceneMesh lower, SceneMesh upper, Color color, bool locked)
+    /// <summary>The panel in local space: hinge at the origin, PanelWidth along +X, outside toward +Z.</summary>
+    private static void BuildPanel(SceneMesh m, Color color, bool locked)
     {
-        const float t = 0.03f;
-        float split = Scenery.WallSplit, top = Scenery.DoorHeight;
-        lower.Box(new Vector3(0.01f, 0f, -t), new Vector3(PanelWidth - 0.01f, split, t), color);
-        upper.Box(new Vector3(0.01f, split, -t), new Vector3(PanelWidth - 0.01f, top, t), color);
+        const float t = 0.03f, split = 0.5f;
+        float top = Scenery.DoorHeight;
+        m.Box(new Vector3(0.01f, 0f, -t), new Vector3(PanelWidth - 0.01f, top, t), color);
         // Two raised panels on each face, a knob on both sides.
         foreach (float side in new[] { 1f, -1f })
         {
             float z0 = side * t, z1 = side * (t + 0.012f);
             var dark = new Color((int)(color.R * 0.82f), (int)(color.G * 0.82f), (int)(color.B * 0.82f));
-            lower.Box(new Vector3(0.12f, 0.08f, MathF.Min(z0, z1)), new Vector3(PanelWidth - 0.12f, split - 0.04f, MathF.Max(z0, z1)), dark, outline: false);
-            upper.Box(new Vector3(0.12f, split + 0.06f, MathF.Min(z0, z1)), new Vector3(PanelWidth - 0.12f, top - 0.1f, MathF.Max(z0, z1)), dark, outline: false);
+            m.Box(new Vector3(0.12f, 0.08f, MathF.Min(z0, z1)), new Vector3(PanelWidth - 0.12f, split - 0.04f, MathF.Max(z0, z1)), dark, outline: false);
+            m.Box(new Vector3(0.12f, split + 0.06f, MathF.Min(z0, z1)), new Vector3(PanelWidth - 0.12f, top - 0.1f, MathF.Max(z0, z1)), dark, outline: false);
             float k0 = side * t, k1 = side * (t + 0.05f);
-            lower.Box(new Vector3(PanelWidth - 0.14f, 0.42f, MathF.Min(k0, k1)), new Vector3(PanelWidth - 0.08f, 0.48f, MathF.Max(k0, k1)), Brass, outline: false, lit: false);
+            m.Box(new Vector3(PanelWidth - 0.14f, 0.42f, MathF.Min(k0, k1)), new Vector3(PanelWidth - 0.08f, 0.48f, MathF.Max(k0, k1)), Brass, outline: false, lit: false);
             if (locked)
             {
                 // A brass lock plate with a dark keyhole under the knob.
                 float p1 = side * (t + 0.02f);
-                lower.Box(new Vector3(PanelWidth - 0.15f, 0.27f, MathF.Min(k0, p1)), new Vector3(PanelWidth - 0.07f, 0.37f, MathF.Max(k0, p1)), Brass, outline: false, lit: false);
+                m.Box(new Vector3(PanelWidth - 0.15f, 0.27f, MathF.Min(k0, p1)), new Vector3(PanelWidth - 0.07f, 0.37f, MathF.Max(k0, p1)), Brass, outline: false, lit: false);
                 float h1 = side * (t + 0.025f);
-                lower.Box(new Vector3(PanelWidth - 0.12f, 0.29f, MathF.Min(p1, h1)), new Vector3(PanelWidth - 0.1f, 0.34f, MathF.Max(p1, h1)), new Color(30, 24, 30), outline: false, lit: false);
+                m.Box(new Vector3(PanelWidth - 0.12f, 0.29f, MathF.Min(p1, h1)), new Vector3(PanelWidth - 0.1f, 0.34f, MathF.Max(p1, h1)), new Color(30, 24, 30), outline: false, lit: false);
             }
         }
     }
@@ -211,45 +209,25 @@ public sealed class Doors : IDisposable
 
     public void Upload(GraphicsDevice device)
     {
-        _lower.Upload(device);
-        _upper.Upload(device);
-        _lockedLower.Upload(device);
-        _lockedUpper.Upload(device);
+        _panel.Upload(device);
+        _lockedPanel.Upload(device);
     }
 
     private Matrix World(Door d) => Matrix.CreateRotationY(d.Angle) * d.Frame;
 
-    /// <summary>
-    /// Draws the doors near <paramref name="focus"/>: lower halves always, upper halves when their house's roof is solid
-    /// (<paramref name="houseAlpha"/> ≥ 1). Faded upper halves are drawn by <see cref="DrawFaded"/> with the see-through roofs.
-    /// </summary>
-    public void Draw(GraphicsDevice device, BasicEffect effect, Vector2 focus, Func<int, float> houseAlpha)
+    /// <summary>Draws the doors near <paramref name="focus"/>. They are always solid, like the walls they sit in.</summary>
+    public void Draw(GraphicsDevice device, BasicEffect effect, Vector2 focus)
     {
         foreach (var d in _doors)
         {
             if (Vector2.DistanceSquared(focus, d.Center) > DrawRadius * DrawRadius) continue;
-            var world = World(d);
-            (d.Locked ? _lockedLower : _lower).Draw(device, effect, 1f, world);
-            if (houseAlpha(d.HouseId) > 0.99f) (d.Locked ? _lockedUpper : _upper).Draw(device, effect, 1f, world);
-        }
-    }
-
-    /// <summary>Upper halves of doors whose house is see-through right now (call without depth writes).</summary>
-    public void DrawFaded(GraphicsDevice device, BasicEffect effect, Vector2 focus, Func<int, float> houseAlpha)
-    {
-        foreach (var d in _doors)
-        {
-            if (Vector2.DistanceSquared(focus, d.Center) > DrawRadius * DrawRadius) continue;
-            float alpha = houseAlpha(d.HouseId);
-            if (alpha <= 0.99f) (d.Locked ? _lockedUpper : _upper).Draw(device, effect, alpha, World(d));
+            (d.Locked ? _lockedPanel : _panel).Draw(device, effect, 1f, World(d));
         }
     }
 
     public void Dispose()
     {
-        _lower.Dispose();
-        _upper.Dispose();
-        _lockedLower.Dispose();
-        _lockedUpper.Dispose();
+        _panel.Dispose();
+        _lockedPanel.Dispose();
     }
 }
